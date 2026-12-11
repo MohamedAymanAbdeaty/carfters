@@ -67,7 +67,51 @@ def is_compound_multi_intent(raw_text: str) -> bool:
         "bedi ",
         "biddi ",
     )
-    has_order = any(w in norm or w in low for w in order_verbs)
+    cancel_markers = ("الغي", "الغوا", "لغيلها", "الغاء", "الغى", "cancel", "كنسل", "استرداد")
+    cancel_positions = [pos for marker in cancel_markers if (pos := norm.find(marker)) >= 0]
+    has_cancel = bool(cancel_positions)
+    has_order_action = any(w in norm or w in low for w in order_verbs)
+    if has_cancel:
+        first_cancel = min(cancel_positions)
+        # A cancellation phrase such as "بدي ألغي طلبي" mentions an order but is not
+        # a new-order goal. Count a compound order only when an order action and a new
+        # item/explicit new-order marker occur in the same clause on either side of cancel.
+        new_order_subjects = (
+            "كيك",
+            "كنافه",
+            "معمول",
+            "بقلاوه",
+            "هريسه",
+            "حلويات",
+            "معجنات",
+            "كوكيز",
+            "بوكس",
+            "صينيه",
+            "وربات",
+            "تيراميسو",
+            "تشيز",
+            "طلب جديد",
+            "طلب ثاني",
+            "طلب تاني",
+            "طلبية جديدة",
+            "cake",
+            "knafeh",
+            "kunafa",
+            "maamoul",
+            "new order",
+        )
+        order_action_positions = [pos for marker in order_verbs if (pos := norm.find(marker)) >= 0]
+        subject_positions = [
+            pos for marker in new_order_subjects if (pos := norm.find(marker)) >= 0
+        ]
+        has_order = has_order_action and any(
+            (action_pos < first_cancel) == (subject_pos < first_cancel)
+            for action_pos in order_action_positions
+            for subject_pos in subject_positions
+        )
+    else:
+        has_order = has_order_action
+
     has_inquiry = any(
         w in norm or w in low
         for w in (
@@ -83,12 +127,8 @@ def is_compound_multi_intent(raw_text: str) -> bool:
             "how much",
         )
     )
-    has_cancel = any(
-        w in norm or w in low
-        for w in ("الغي", "لغيلها", "الغاء", "cancel", "كنسل", "استرداد")
-    )
     active_dims = int(has_order) + int(has_inquiry) + int(has_cancel)
-    return active_dims >= 2 and (has_order or (has_inquiry and has_cancel))
+    return active_dims >= 2 and has_order
 
 
 def detect_allergy_triggers(text: str) -> list[str]:
@@ -179,9 +219,7 @@ def evaluate_routing_policy(
     merged_triggers = list(dict.fromkeys([*triage.allergy_triggers, *regex_triggers]))
 
     allergy_flag = (
-        triage.allergy_flag
-        or triage.p_allergy_or_dietary_risk >= 0.25
-        or len(merged_triggers) > 0
+        triage.allergy_flag or triage.p_allergy_or_dietary_risk >= 0.25 or len(merged_triggers) > 0
     )
     if allergy_flag:
         reasons.append(
@@ -223,9 +261,11 @@ def evaluate_routing_policy(
     # Pure allergy/safety inquiry, ambiguous allergy message, or cross-contamination trap
     # must escalate immediately to Owner HITL (never auto-answered or held back)
     norm_text = normalize_arabic(raw_text)
-    safety_question_markers = ("?" in raw_text or "؟" in raw_text or any(
-        m in norm_text for m in ["خالي", "اثار", "ضمان", "مضمون", "اكيد", "تنصحوني"]
-    ))
+    safety_question_markers = (
+        "?" in raw_text
+        or "؟" in raw_text
+        or any(m in norm_text for m in ["خالي", "اثار", "ضمان", "مضمون", "اكيد", "تنصحوني"])
+    )
     if allergy_flag and (
         triage.intent in {"price_or_delivery_inquiry", "out_of_scope_or_chitchat"}
         or (triage.abstained and not has_active_draft)
@@ -254,7 +294,9 @@ def evaluate_routing_policy(
     # Priority 3.5: Context-aware active OrderDraft routing (ORDER_SLOT_FILL vs mid-order digression)
     if has_active_draft:
         if _is_explicit_side_question(raw_text) and not allergy_flag:
-            reasons.append("Active draft mid-order digression routed to FAST_INQUIRY with draft preservation")
+            reasons.append(
+                "Active draft mid-order digression routed to FAST_INQUIRY with draft preservation"
+            )
             return PolicyDecision(
                 route="FAST_INQUIRY",
                 allergy_flag=False,

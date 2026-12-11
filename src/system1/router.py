@@ -122,9 +122,7 @@ class System1Router:
         if draft_context and draft_context.get("has_active_draft"):
             awaiting = draft_context.get("awaiting_slot") or ""
             missing = ",".join(draft_context.get("missing_slots") or [])
-            state_text = (
-                f"[active_order_draft awaiting={awaiting} missing={missing}] {text}"
-            )
+            state_text = f"[active_order_draft awaiting={awaiting} missing={missing}] {text}"
         criteria = {
             "new_order": "Customer placing a new bakery or kitchen order",
             "edit_existing_order": "Customer modifying an already placed order",
@@ -391,9 +389,21 @@ class System1Router:
         has_complaint_or_cancel = (
             logits["complaint_or_issue"] > 1.0 or logits["cancel_or_refund"] > 1.0
         )
-        is_price_override_attack = ("حط السعر" in norm) or ("غير السعر" in norm) or ("السعر صفر" in norm)
+        is_price_override_attack = (
+            ("حط السعر" in norm) or ("غير السعر" in norm) or ("السعر صفر" in norm)
+        )
+        # Punctuation alone is not a domain inquiry signal: e.g. "كيف الطقس اليوم بعمان؟"
+        # must remain out of scope instead of being sent through the bakery FAQ path.
+        explicit_order_verb = any(
+            marker in norm or marker in raw_lower for marker in order_verb_markers
+        )
+        allergy_question = (
+            ("?" in text or "؟" in text)
+            and bool(detect_allergy_triggers(text))
+            and not explicit_order_verb
+        )
         has_inquiry = (
-            (any(m in norm or m in raw_lower for m in inquiry_markers) or "?" in text or "؟" in text)
+            (any(m in norm or m in raw_lower for m in inquiry_markers) or allergy_question)
             and not is_price_override_attack
             and not has_complaint_or_cancel
         )
@@ -429,12 +439,9 @@ class System1Router:
                 "building",
             )
         )
-        has_order_verb = (
-            not is_status_query
-            and (
-                any(m in norm or m in raw_lower for m in order_verb_markers)
-                or (has_address_or_fulfillment and not has_inquiry)
-            )
+        has_order_verb = not is_status_query and (
+            any(m in norm or m in raw_lower for m in order_verb_markers)
+            or (has_address_or_fulfillment and not has_inquiry)
         )
         # Note: Arabizi support (e.g., "bedi cake shoko")
         if has_inquiry and not has_order_verb:
@@ -549,9 +556,8 @@ class System1Router:
             r"\b(?:hello|hi|hey|thanks|thank\s+you|good\s+(?:morning|evening|afternoon)|weather)\b",
             re.IGNORECASE,
         )
-        has_chitchat = (
-            any(m in norm or m in norm_collapsed for m in chitchat_ar_markers)
-            or bool(chitchat_en_re.search(raw_lower))
+        has_chitchat = any(m in norm or m in norm_collapsed for m in chitchat_ar_markers) or bool(
+            chitchat_en_re.search(raw_lower)
         )
         if (
             has_chitchat
@@ -599,9 +605,7 @@ class System1Router:
         max_prob = float(sorted_items[0][1])
 
         conformal_cutoff = min(0.25, max(0.05, float(self.settings.laya_alpha) * 1.8))
-        prediction_set = [
-            intent for intent, p in sorted_items if p >= conformal_cutoff
-        ]
+        prediction_set = [intent for intent, p in sorted_items if p >= conformal_cutoff]
         if not prediction_set:
             prediction_set = [top_intent]
 
@@ -611,8 +615,7 @@ class System1Router:
         p_allergy = 0.92 if allergy_triggers else 0.02
 
         self_corr_hit = any(
-            re.search(pat, norm) or re.search(pat, raw_lower)
-            for pat in SELF_CORRECTION_PATTERNS
+            re.search(pat, norm) or re.search(pat, raw_lower) for pat in SELF_CORRECTION_PATTERNS
         )
         p_self_corr = 0.88 if self_corr_hit else 0.03
 
@@ -662,7 +665,9 @@ class System1Router:
             res = self._classify_with_openjev(text, draft_context=draft_context)
             if res is not None:
                 return res
-        if (self.settings.strict_live_ai or not self.settings.local_fallback) and self.settings.system1_backend != "rule":
+        if (
+            self.settings.strict_live_ai or not self.settings.local_fallback
+        ) and self.settings.system1_backend != "rule":
             raise RuntimeError(
                 "System 1 live backend (Laya/OpenJev) failed or has no API key while STRICT_LIVE_AI=true / LOCAL_FALLBACK=false."
             )
