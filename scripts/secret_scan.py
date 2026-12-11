@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -149,6 +150,22 @@ def scan_file(path: Path) -> list[str]:
 def main() -> int:
     """Run secret scan across the repository."""
     all_findings: list[str] = []
+    try:
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", ".env"],
+            cwd=ROOT_DIR,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        env_tracked = tracked.returncode == 0
+    except OSError:
+        env_tracked = False
+    if env_tracked:
+        all_findings.append(
+            ".env is tracked by git; run `git rm --cached .env`, rotate leaked credentials, "
+            "and purge the file from git history"
+        )
     for path in _iter_workspace_files():
         all_findings.extend(scan_file(path))
 

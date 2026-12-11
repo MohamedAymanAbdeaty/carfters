@@ -31,6 +31,7 @@ from src.llm.providers import (
     CoarenaLLM,
     SandbaseLLM,
 )
+from src.observability.tracing import record_generation_usage, traced_generation
 from src.system2.guardrails import wrap_untrusted_xml
 from src.system2.response_verifier import ReplyDecision, select_verified_reply
 
@@ -1021,14 +1022,22 @@ class System2Responder:
 
         for model_name in self.settings.gemini_model_chain:
             try:
-                resp = client.models.generate_content(
-                    model=model_name,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        temperature=CONVERSATIONAL_TEMPERATURE,
-                        seed=42,
-                    ),
-                )
+                with traced_generation("generate-customer-reply", model=model_name) as generation:
+                    resp = client.models.generate_content(
+                        model=model_name,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            temperature=CONVERSATIONAL_TEMPERATURE,
+                            seed=42,
+                        ),
+                    )
+                    usage = getattr(resp, "usage_metadata", None)
+                    if usage:
+                        record_generation_usage(
+                            generation,
+                            input_tokens=getattr(usage, "prompt_token_count", None),
+                            output_tokens=getattr(usage, "candidates_token_count", None),
+                        )
                 candidate = (resp.text or "").strip()
                 if candidate:
                     return candidate

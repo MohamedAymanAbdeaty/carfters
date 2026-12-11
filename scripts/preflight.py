@@ -88,6 +88,72 @@ def _probe_gemini(api_key: str, models: list[str]) -> dict[str, Any]:
         return {"status": "ERROR", "working_model": None, "detail": redact_secrets(str(exc))[:160]}
 
 
+def _probe_langfuse(settings: Any, *, skip_network: bool) -> dict[str, Any]:
+    """Report Langfuse tracing readiness without printing keys or customer content."""
+    public_key = (settings.langfuse_public_key or "").strip()
+    secret_key = (settings.langfuse_secret_key or "").strip()
+    enabled = bool(settings.langfuse_enabled)
+    probe: dict[str, Any] = {
+        "enabled": enabled,
+        "credentials": "PRESENT (redacted)" if public_key and secret_key else "MISSING",
+        "host": settings.langfuse_host,
+    }
+
+    if not enabled:
+        probe.update(
+            status="DISABLED",
+            masking="N/A (no spans exported)",
+            detail="LANGFUSE_ENABLED=false; tracing is off even if keys are present",
+        )
+        return probe
+
+    probe["masking"] = "ENABLED (allowlist + secret redaction; content/IDs dropped)"
+
+    missing = [
+        name
+        for name, value in (
+            ("LANGFUSE_PUBLIC_KEY", public_key),
+            ("LANGFUSE_SECRET_KEY", secret_key),
+        )
+        if not value
+    ]
+    if missing:
+        probe.update(
+            status="MISCONFIGURED",
+            detail=f"LANGFUSE_ENABLED=true requires {' and '.join(missing)}; startup will fail",
+        )
+        return probe
+
+    if skip_network:
+        probe.update(status="CONFIGURED_SKIPPED", detail="--skip-network used; auth not verified")
+        return probe
+
+    try:
+        from langfuse import Langfuse
+
+        client = Langfuse(
+            public_key=public_key,
+            secret_key=secret_key,
+            base_url=settings.langfuse_host,
+        )
+        try:
+            authenticated = client.auth_check()
+        finally:
+            client.shutdown()
+    except Exception as exc:  # noqa: BLE001
+        probe.update(
+            status="ERROR",
+            detail=redact_secrets(str(exc))[:160] or "Langfuse auth check failed",
+        )
+        return probe
+
+    if authenticated:
+        probe.update(status="LIVE", detail="authenticated; spans export with content masking")
+    else:
+        probe.update(status="ERROR", detail="authentication rejected; spans would be dropped")
+    return probe
+
+
 def _probe_telegram(bot_token: str, mode: str) -> dict[str, Any]:
     if not bot_token:
         return {"status": "MIRROR", "bot_username": None, "detail": "TELEGRAM_BOT_TOKEN not set; local mirror active"}
@@ -154,6 +220,8 @@ def run_preflight(*, skip_network: bool = False, require_live: bool = False) -> 
         gemini_probe = _probe_gemini(gemini_key, settings.gemini_planner_chain)
         tg_probe = _probe_telegram(tg_token, settings.telegram_mode)
 
+    langfuse_probe = _probe_langfuse(settings, skip_network=skip_network)
+
     primary_probe = coarena_probe if coarena_key else gemini_probe
     primary_model = (
         coarena_probe.get("working_model") or settings.coarena_model
@@ -191,6 +259,14 @@ def run_preflight(*, skip_network: bool = False, require_live: bool = False) -> 
             "arabic_pdf_invoice": "LIVE (local ReportLab/PyMuPDF + SHA-256)",
             "whatsapp_secondary": "LIVE (Meta Cloud API)" if wa_live else "MIRROR (SQLite outbox)",
         },
+        "observability": {
+            "langfuse_status": langfuse_probe["status"],
+            "langfuse_enabled": langfuse_probe["enabled"],
+            "langfuse_credentials": langfuse_probe["credentials"],
+            "langfuse_host": langfuse_probe["host"],
+            "langfuse_masking": langfuse_probe["masking"],
+            "langfuse_detail": langfuse_probe["detail"],
+        },
         "storage": {
             "sqlite_db_writable": Path(settings.sqlite_db_path).parent.exists(),
             "invoice_dir_writable": settings.invoice_dir_path.exists(),
@@ -202,6 +278,9 @@ def run_preflight(*, skip_network: bool = False, require_live: bool = False) -> 
     if primary_probe["status"] == "ERROR":
         blocking_error = True
     if tg_probe["status"] == "ERROR":
+        blocking_error = True
+    # Enabled tracing with missing credentials makes startup raise; reject it here first.
+    if langfuse_probe["status"] == "MISCONFIGURED":
         blocking_error = True
     if settings.strict_live_ai and not has_any_llm:
         blocking_error = True

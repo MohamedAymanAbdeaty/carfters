@@ -19,6 +19,7 @@ from contracts.schemas import (
 )
 from src.config import Settings
 from src.engine.menu_matcher import ARABIC_DIGITS, MenuMatcher, normalize_arabic
+from src.engine.slot_gate import is_pure_customer_confirmation
 from src.llm.providers import (
     STRUCTURED_TEMPERATURE,
     CloudflareWorkersAI,
@@ -26,6 +27,7 @@ from src.llm.providers import (
     SandbaseLLM,
     extract_first_balanced_json,
 )
+from src.observability.tracing import record_generation_usage, traced_generation
 from src.system2.guardrails import inspect_untrusted_text, wrap_untrusted_xml
 
 logger = logging.getLogger(__name__)
@@ -661,6 +663,18 @@ class System2Extractor:
         stripped = _REL_TIME_AR_RE.sub(" ", stripped)
         stripped = _REL_TIME_EN_RE.sub(" ", stripped)
         stripped = re.sub(r"\b\d+\s*%", " ", stripped)
+        stripped = re.sub(
+            r"(?:سعر|بسعر|خصم|تخفيض|price|discount)\s*\d+(?:\.\d+)?\s*%?",
+            " ",
+            stripped,
+            flags=re.IGNORECASE,
+        )
+        stripped = re.sub(
+            r"\b\d+(?:\.\d+)?\s*(?:%|دينار|دنانير|د\.أ|jd|jod|dinar|dinars)\b",
+            " ",
+            stripped,
+            flags=re.IGNORECASE,
+        )
         return stripped
 
     @staticmethod
@@ -833,16 +847,24 @@ class System2Extractor:
         for model_name in self.settings.gemini_model_chain:
             raw_json = ""
             try:
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        temperature=STRUCTURED_TEMPERATURE,
-                        seed=42,
-                        response_mime_type="application/json",
-                        response_schema=_GeminiExtractionSchema,
-                    ),
-                )
+                with traced_generation("extract-order", model=model_name) as generation:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            temperature=STRUCTURED_TEMPERATURE,
+                            seed=42,
+                            response_mime_type="application/json",
+                            response_schema=_GeminiExtractionSchema,
+                        ),
+                    )
+                    usage = getattr(response, "usage_metadata", None)
+                    if usage:
+                        record_generation_usage(
+                            generation,
+                            input_tokens=getattr(usage, "prompt_token_count", None),
+                            output_tokens=getattr(usage, "candidates_token_count", None),
+                        )
                 raw_json = extract_first_balanced_json((response.text or "").strip())
                 dto = _GeminiExtractionSchema.model_validate_json(raw_json)
                 return self._dto_to_extraction_result(dto, model_name=model_name, repair_attempts=0)
@@ -856,16 +878,27 @@ class System2Extractor:
                 )
                 try:
                     repair_prompt = f"Fix this JSON to match schema. Validation error: {val_err}\nBad output: {raw_json}"
-                    repair_resp = client.models.generate_content(
+                    with traced_generation(
+                        "repair-order-extraction",
                         model=model_name,
-                        contents=repair_prompt,
-                        config=types.GenerateContentConfig(
-                            temperature=STRUCTURED_TEMPERATURE,
-                            seed=42,
-                            response_mime_type="application/json",
-                            response_schema=_GeminiExtractionSchema,
-                        ),
-                    )
+                    ) as generation:
+                        repair_resp = client.models.generate_content(
+                            model=model_name,
+                            contents=repair_prompt,
+                            config=types.GenerateContentConfig(
+                                temperature=STRUCTURED_TEMPERATURE,
+                                seed=42,
+                                response_mime_type="application/json",
+                                response_schema=_GeminiExtractionSchema,
+                            ),
+                        )
+                        usage = getattr(repair_resp, "usage_metadata", None)
+                        if usage:
+                            record_generation_usage(
+                                generation,
+                                input_tokens=getattr(usage, "prompt_token_count", None),
+                                output_tokens=getattr(usage, "candidates_token_count", None),
+                            )
                     repaired = extract_first_balanced_json((repair_resp.text or "").strip())
                     dto = _GeminiExtractionSchema.model_validate_json(repaired)
                     return self._dto_to_extraction_result(
@@ -1148,6 +1181,8 @@ class System2Extractor:
                 return cand
 
         if awaiting_slot == "cake_inscription":
+            if is_pure_customer_confirmation(raw_text, has_extracted_edits=False):
+                return None
             stripped = raw_text.strip(" .،,")
             if _SHORT_NEGATIVE_RE.match(stripped) or _SHORT_NEGATIVE_RE.match(norm):
                 return CAKE_INSCRIPTION_NONE

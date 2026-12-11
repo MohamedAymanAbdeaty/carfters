@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -18,11 +18,15 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_env: str = Field(default="development")
     app_host: str = Field(default="0.0.0.0")
     app_port: int = Field(default=8000)
+    # Shared secret required on every /api/* request (Judge Console + operator APIs).
+    # Empty is allowed only outside production; production fails closed without it.
+    console_auth_token: str = Field(default="")
     log_level: str = Field(default="INFO")
     local_fallback: bool = Field(default=True)
     strict_live_ai: bool = Field(default=False)
@@ -124,7 +128,7 @@ class Settings(BaseSettings):
     whatsapp_api_version: str = Field(default="v21.0")
     whatsapp_phone_number_id: str = Field(default="")
     whatsapp_access_token: str = Field(default="")
-    whatsapp_verify_token: str = Field(default="microcraft-verify-token-example")
+    whatsapp_verify_token: str = Field(default="")
     whatsapp_app_secret: str = Field(default="")
     owner_whatsapp_number: str = Field(default="0790000999")
     bakery_name_ar: str = Field(default="مخبز وحلويات الجادور البيتي")
@@ -140,9 +144,13 @@ class Settings(BaseSettings):
     # Observability
     otel_service_name: str = Field(default="microcraft-agent")
     otel_exporter_otlp_endpoint: str = Field(default="")
+    langfuse_enabled: bool = Field(default=False)
     langfuse_public_key: str = Field(default="")
     langfuse_secret_key: str = Field(default="")
-    langfuse_host: str = Field(default="https://cloud.langfuse.com")
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_BASE_URL", "LANGFUSE_HOST"),
+    )
 
     def resolve_path(self, raw_path: str) -> Path:
         """Resolve a relative configuration path against PROJECT_ROOT."""

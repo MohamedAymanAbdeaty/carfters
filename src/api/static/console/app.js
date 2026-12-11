@@ -43,6 +43,49 @@
     toastStack: document.getElementById("toastStack"),
   };
 
+  const CONSOLE_TOKEN_KEY = "microcraft_console_token";
+
+  function consoleToken() {
+    try {
+      return localStorage.getItem(CONSOLE_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function setConsoleToken(token) {
+    try {
+      if (token) localStorage.setItem(CONSOLE_TOKEN_KEY, token);
+      else localStorage.removeItem(CONSOLE_TOKEN_KEY);
+    } catch {
+      return;
+    }
+  }
+
+  function withConsoleToken(url) {
+    const token = consoleToken();
+    if (!token) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+  }
+
+  async function apiFetch(input, init = {}) {
+    const requestInit = { ...init };
+    const headers = new Headers(requestInit.headers || {});
+    const token = consoleToken();
+    if (token) headers.set("X-Console-Token", token);
+    requestInit.headers = headers;
+    let res = await fetch(input, requestInit);
+    if (res.status === 401) {
+      const entered = window.prompt("Enter CONSOLE_AUTH_TOKEN:");
+      if (entered && entered.trim()) {
+        setConsoleToken(entered.trim());
+        headers.set("X-Console-Token", entered.trim());
+        res = await fetch(input, requestInit);
+      }
+    }
+    return res;
+  }
+
   function escapeHtml(value) {
     return String(value ?? "")
       .replace(/&/g, "&amp;")
@@ -99,7 +142,7 @@
     }
     if (!window.EventSource) return;
     try {
-      traceSource = new EventSource(`/api/trace/${encodeURIComponent(threadId)}`);
+      traceSource = new EventSource(withConsoleToken(`/api/trace/${encodeURIComponent(threadId)}`));
       const eventTypes = [
         "plan_created",
         "tool_called",
@@ -219,7 +262,7 @@
   async function refreshPendingSwitcher() {
     if (!els.pendingHitlBar || !els.pendingHitlSelect) return;
     try {
-      const res = await fetch("/api/hitl/pending");
+      const res = await apiFetch("/api/hitl/pending");
       const items = await res.json();
       if (!Array.isArray(items) || !items.length) {
         els.pendingHitlBar.classList.add("hidden");
@@ -251,7 +294,7 @@
     };
     const url = urlMap[activeTab] || "/api/orders";
     try {
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       const items = await res.json();
       if (!Array.isArray(items) || !items.length) {
         els.recordsContent.innerHTML = '<div class="muted" style="padding:12px 0;">No records available.</div>';
@@ -263,7 +306,7 @@
           if (activeTab === "orders") {
             const total = it.pricing ? `${Number(it.pricing.total_jod).toFixed(2)} JOD` : "—";
             const invBtn = it.invoice_path
-              ? ` · <a href="/api/invoices/${encodeURIComponent(it.order_id)}.pdf" target="_blank" rel="noopener">Invoice PDF</a>`
+              ? ` · <a href="${escapeHtml(withConsoleToken(`/api/invoices/${encodeURIComponent(it.order_id)}.pdf`))}" target="_blank" rel="noopener" referrerpolicy="no-referrer">Invoice PDF</a>`
               : "";
             return `<div class="record-item"><strong>${escapeHtml(it.order_id)}</strong> — ${escapeHtml(it.customer_name)} <span class="tag tag-neutral">${escapeHtml(it.status)}</span> · ${escapeHtml(total)}${invBtn}</div>`;
           }
@@ -433,7 +476,7 @@
       els.invoiceLinkBox.classList.remove("hidden");
       els.invoiceLinkBox.innerHTML = `
         <span>Invoice generated (${escapeHtml(res.invoice_result.file_size_bytes)} B)</span>
-        <a class="btn btn-primary btn-xs" href="${escapeHtml(safePdf)}" target="_blank" rel="noopener">Open PDF</a>
+        <a class="btn btn-primary btn-xs" href="${escapeHtml(withConsoleToken(safePdf))}" target="_blank" rel="noopener" referrerpolicy="no-referrer">Open PDF</a>
       `;
     } else {
       els.invoiceLinkBox.classList.add("hidden");
@@ -523,7 +566,7 @@
 
   async function submitHitl(decision) {
     try {
-      const res = await fetch("/api/hitl/resume", {
+      const res = await apiFetch("/api/hitl/resume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ thread_id: currentThreadId, decision }),
@@ -545,7 +588,7 @@
     appendBubble("user", text);
     showTypingIndicator();
     try {
-      const res = await fetch("/api/console/message", {
+      const res = await apiFetch("/api/console/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -603,7 +646,7 @@
       form.append("stt_provider", els.sttProviderSelect.value);
     }
 
-    const res = await fetch("/api/console/audio", { method: "POST", body: form });
+    const res = await apiFetch("/api/console/audio", { method: "POST", body: form });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
     if (data.stt_result) {
@@ -749,7 +792,7 @@
   if (els.pauseToggleBtn) {
     els.pauseToggleBtn.addEventListener("click", async () => {
       const endpoint = systemPaused ? "/api/system/resume" : "/api/system/pause";
-      await fetch(endpoint, { method: "POST" });
+      await apiFetch(endpoint, { method: "POST" });
       await refreshHealth();
       showToast(systemPaused ? "Write operations paused (/pause)" : "Write operations resumed", systemPaused ? "warn" : "ok");
     });
@@ -762,7 +805,7 @@
       setThreadId(selectedTid);
       resetTraceBoxes();
       try {
-        const res = await fetch(`/api/threads/${encodeURIComponent(selectedTid)}`);
+        const res = await apiFetch(`/api/threads/${encodeURIComponent(selectedTid)}`);
         const data = await res.json();
         const st = data.state || {};
         renderTrace({ ...st, interrupted: Boolean(st.approval_card) });
@@ -792,7 +835,7 @@
 
   els.verifyAuditBtn.addEventListener("click", async () => {
     try {
-      const res = await fetch("/api/audit-verify");
+      const res = await apiFetch("/api/audit-verify");
       const data = await res.json();
       showToast(
         `SHA-256 Ledger: ${data.valid ? "Valid" : "Invalid"} (${data.record_count} records)`,
@@ -836,7 +879,7 @@
   async function init() {
     setThreadId(currentThreadId);
     try {
-      const res = await fetch("/api/presets");
+      const res = await apiFetch("/api/presets");
       const json = await res.json();
       presetsData = json.presets || {};
     } catch {

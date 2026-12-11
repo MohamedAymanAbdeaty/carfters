@@ -15,7 +15,11 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from src.config import Settings
-from src.observability.tracing import redact_secrets
+from src.observability.tracing import (
+    record_generation_usage,
+    redact_secrets,
+    traced_generation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +263,52 @@ class _OpenAICompatClient:
         _ = model_id
         return {}
 
+    def _post_generation(
+        self,
+        client: httpx.Client,
+        *,
+        model_id: str,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+    ) -> httpx.Response:
+        with traced_generation(
+            name=f"{self.provider_name}-completion",
+            model=model_id,
+        ) as generation:
+            response = client.post(self.endpoint, headers=headers, json=payload)
+            if generation is not None:
+                self._record_generation_response(generation, response)
+            return response
+
+    @staticmethod
+    def _record_generation_response(generation: Any, response: httpx.Response) -> None:
+        if response.status_code >= 400:
+            generation.update(level="ERROR" if response.status_code >= 500 else "WARNING")
+            return
+
+        try:
+            data = response.json()
+        except ValueError:
+            generation.update(level="ERROR")
+            return
+
+        if not isinstance(data, dict):
+            generation.update(level="ERROR")
+            return
+        if data.get("success") is False and data.get("errors"):
+            generation.update(level="ERROR")
+            return
+
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            return
+
+        record_generation_usage(
+            generation,
+            input_tokens=usage.get("prompt_tokens"),
+            output_tokens=usage.get("completion_tokens"),
+        )
+
     @staticmethod
     def _build_messages(
         *,
@@ -327,7 +377,12 @@ class _OpenAICompatClient:
                 payload["response_format"] = {"type": "json_object"}
 
             try:
-                resp = client.post(self.endpoint, headers=headers, json=payload)
+                resp = self._post_generation(
+                    client,
+                    model_id=model_id,
+                    headers=headers,
+                    payload=payload,
+                )
 
                 if resp.status_code == 400 and json_mode:
                     body_txt = redact_secrets(resp.text)[:220]
@@ -345,7 +400,12 @@ class _OpenAICompatClient:
                     )
                     retry_payload = dict(payload)
                     retry_payload.pop("response_format", None)
-                    resp = client.post(self.endpoint, headers=headers, json=retry_payload)
+                    resp = self._post_generation(
+                        client,
+                        model_id=model_id,
+                        headers=headers,
+                        payload=retry_payload,
+                    )
 
                 if resp.status_code in {401, 402, 403}:
                     body_txt = redact_secrets(resp.text)[:220]

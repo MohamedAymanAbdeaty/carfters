@@ -85,9 +85,10 @@ The default settings enable local fallback behavior. To use live integrations, c
 - **Models / speech:** `LLM_PRIMARY_PROVIDER`, `SANDBASE_API_KEY`, `COARENA_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, `OPENJEV_API_KEY`.
 - **Messaging:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MODE`, `OWNER_TELEGRAM_CHAT_ID`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`.
 - **Google integrations:** `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SHEETS_SPREADSHEET_ID`, `GOOGLE_CALENDAR_ID`.
-- **Runtime:** `APP_HOST`, `APP_PORT`, `LOCAL_FALLBACK`, `STRICT_LIVE_AI`, `SQLITE_DB_PATH`, `CHECKPOINT_DB_PATH`.
+- **Runtime / security:** `APP_HOST`, `APP_PORT`, `APP_ENV`, `LOCAL_FALLBACK`, `STRICT_LIVE_AI`, `SQLITE_DB_PATH`, `CHECKPOINT_DB_PATH`, `CONSOLE_AUTH_TOKEN`.
+- **Optional tracing:** `LANGFUSE_ENABLED`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`.
 
-The application reports active backends and missing configuration through `python scripts/preflight.py` and `/health`. A successful offline preflight is not proof that live provider credentials, webhooks, or production services are configured.
+Use [`.env.example`](.env.example) as a settings reference, and keep actual credentials in an untracked local `.env`. The application reports active backends and missing configuration through `python scripts/preflight.py` and `/health`. A successful offline preflight is not proof that live provider credentials, webhooks, or production services are configured.
 
 ## Developer checks
 
@@ -107,6 +108,11 @@ python scripts/preflight.py --skip-network
 # Deterministic evaluation suites
 python evals/run_eval.py
 python evals/run_agent_eval.py --mode scripted
+
+# Optional 16-scenario plane; --no-judge avoids the live Gemini judge
+python evals/run_deepeval.py --no-judge
+# To run the Gemini LLM-as-a-judge metrics, configure GEMINI_API_KEY first:
+python evals/run_deepeval.py
 ```
 
 See [`docs/EVALUATION.md`](docs/EVALUATION.md) for metric definitions and release thresholds. The routing benchmark has 200 synthetic rows but only 86 unique message texts; its results are regression checks, not production-accuracy estimates. The scripted agent suite is also synthetic. Expand and independently review the test set before making broad performance claims.
@@ -141,6 +147,14 @@ docs/assets/               Architecture and product illustrations
 | `/api/hitl/pending`, `/api/hitl/resume` | Inspect pending owner approvals and submit decisions |
 | `/api/trace/{thread_id}` | Observe a thread's execution trace |
 | `/webhook/telegram`, `/webhook/whatsapp` | Messaging-provider webhook entry points (when configured) |
+
+### Production console API security
+
+When `APP_ENV=production`, set a strong `CONSOLE_AUTH_TOKEN`. The application requires the token for `/api/*`; requests can send it as `X-Console-Token` or a Bearer token. If production mode is enabled without a configured token, the API fails closed with `503`. Generate a secret locally (for example, `openssl rand -hex 32`), store it only in your secret manager or private `.env`, and never paste it into the repository or a public issue.
+
+### Optional Langfuse tracing
+
+Tracing is opt-in. Set `LANGFUSE_ENABLED=true` and configure the public key, secret key, and base URL using the names in [`.env.example`](.env.example). The tracing integration applies an attribute allowlist and removes unapproved span attributes before export; still enable cloud tracing only when your privacy notice, consent, and data-processing terms allow it.
 
 For deployment, threat-model details, and design rationale, see [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`docs/TECHNICAL_BRIEF.md`](docs/TECHNICAL_BRIEF.md), and [`docs/CODE_TOUR.md`](docs/CODE_TOUR.md).
 

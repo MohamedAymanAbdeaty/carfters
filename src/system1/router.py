@@ -13,6 +13,7 @@ import httpx
 from contracts.schemas import System1Intent, System1TriageResult
 from src.config import Settings
 from src.engine.menu_matcher import normalize_arabic
+from src.observability.tracing import traced_generation
 from src.system1.policy import detect_allergy_triggers
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,8 @@ class System1Router:
             return None
         t0 = time.perf_counter()
         try:
-            raw_scores = pipe(text, truncation=True)
+            with traced_generation("classify-intent", model=self.settings.laya_model_id):
+                raw_scores = pipe(text, truncation=True)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Laya inference failed (%s); falling back.", exc)
             return None
@@ -151,7 +153,10 @@ class System1Router:
             },
         }
         try:
-            with httpx.Client(timeout=5.0) as client:
+            with traced_generation(
+                "classify-intent",
+                model=self.settings.openjev_model,
+            ), httpx.Client(timeout=5.0) as client:
                 resp = client.post(
                     self.settings.openjev_api_url,
                     headers={"Authorization": f"Bearer {self.settings.openjev_api_key}"},
