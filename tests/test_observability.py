@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import sys
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -62,6 +63,7 @@ def test_enabled_langfuse_uses_microcraft_export_filter_and_masking(
     monkeypatch.setitem(sys.modules, "langfuse", fake_module)
     settings = Settings(
         _env_file=None,
+        app_env="production",
         langfuse_enabled=True,
         langfuse_public_key="public-key",
         langfuse_secret_key="secret-key",
@@ -75,6 +77,7 @@ def test_enabled_langfuse_uses_microcraft_export_filter_and_masking(
     assert config["public_key"] == "public-key"
     assert config["secret_key"] == "secret-key"
     assert config["base_url"] == "https://langfuse.example"
+    assert config["environment"] == "production"
     assert config["tracer_provider"] is tracing._TRACER_PROVIDER
     assert config["should_export_span"](
         SimpleNamespace(instrumentation_scope=SimpleNamespace(name="microcraft.api"))
@@ -83,6 +86,20 @@ def test_enabled_langfuse_uses_microcraft_export_filter_and_masking(
         SimpleNamespace(instrumentation_scope=SimpleNamespace(name="httpx"))
     )
     assert callable(config["mask_otel_spans"])
+
+
+def test_app_environment_is_applied_to_the_tracer_resource(monkeypatch: Any) -> None:
+    monkeypatch.setattr(tracing, "_LANGFUSE_CLIENT", None)
+    monkeypatch.setattr(tracing, "_TRACER_CONFIGURED", False)
+    monkeypatch.setattr(tracing, "_TRACER_PROVIDER", None)
+    settings = Settings(_env_file=None, app_env="staging")
+
+    tracing.configure_observability(settings)
+
+    assert tracing._TRACER_PROVIDER is not None
+    resource = tracing._TRACER_PROVIDER.resource.attributes
+    assert resource["langfuse.environment"] == "staging"
+    assert resource["service.name"] == settings.otel_service_name
 
 
 def test_langfuse_trace_attributes_drop_content_and_redact_secrets() -> None:
@@ -186,8 +203,50 @@ async def test_shared_inbound_span_records_only_non_customer_metadata(
         "message_kind": "command",
         "execution_path": "COMMAND_HELP",
         "interrupted": False,
+        "langfuse.trace.name": "handle_inbound",
     }
     assert result["execution_path"] == "COMMAND_HELP"
+
+
+def test_child_span_does_not_rename_the_trace(monkeypatch: Any) -> None:
+    attributes: list[dict[str, Any]] = []
+    parent = object()
+
+    class FakeSpan:
+        def __init__(self) -> None:
+            self.parent = parent
+            self.recorded: dict[str, Any] = {}
+            attributes.append(self.recorded)
+
+        def __enter__(self) -> FakeSpan:
+            return self
+
+        def __exit__(self, *_: Any) -> None:
+            return None
+
+        def set_attribute(self, key: str, value: Any) -> None:
+            self.recorded[key] = value
+
+        def set_status(self, status: Any) -> None:
+            self.recorded["status"] = status
+
+    class FakeTracer:
+        def start_as_current_span(self, _name: str, **_: Any) -> FakeSpan:
+            return FakeSpan()
+
+    monkeypatch.setattr(tracing, "get_tracer", lambda _: FakeTracer())
+
+    async def run() -> None:
+        async with tracing.traced_span(
+            "child-operation",
+            tracer_name="microcraft.child",
+            attributes={"action": "approve"},
+        ):
+            pass
+
+    asyncio.run(run())
+
+    assert attributes == [{"action": "approve"}]
 
 
 async def test_failed_inbound_trace_records_generic_error_without_exception_text(

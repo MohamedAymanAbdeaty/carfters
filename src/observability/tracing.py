@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any
@@ -39,6 +39,7 @@ _ALLOWED_TRACE_ATTRIBUTES = {
     "langfuse.observation.status_message",
     "langfuse.observation.type",
     "langfuse.observation.usage_details",
+    "langfuse.trace.name",
     "message_kind",
     "outcome",
 }
@@ -143,7 +144,14 @@ def configure_observability(settings: Settings) -> None:
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     if not _TRACER_CONFIGURED:
-        resource = Resource.create({"service.name": settings.otel_service_name})
+        resource = Resource.create(
+            {
+                "service.name": settings.otel_service_name,
+                # Langfuse reads the environment from the tracer resource; the
+                # client kwarg is ignored when a custom provider is supplied.
+                "langfuse.environment": settings.app_env,
+            }
+        )
         _TRACER_PROVIDER = TracerProvider(resource=resource)
         trace.set_tracer_provider(_TRACER_PROVIDER)
         _TRACER_CONFIGURED = True
@@ -160,6 +168,7 @@ def configure_observability(settings: Settings) -> None:
             public_key=settings.langfuse_public_key,
             secret_key=settings.langfuse_secret_key,
             base_url=settings.langfuse_host,
+            environment=settings.app_env,
             tracer_provider=_TRACER_PROVIDER,
             should_export_span=_should_export_microcraft_span,
             mask_otel_spans=_mask_otel_spans,
@@ -224,6 +233,20 @@ def _mask_otel_spans(*, params: Any) -> Any:
     return MaskOtelSpansResult(span_patches=patches) if patches else None
 
 
+def _is_active_root_span() -> bool:
+    """Return True when no span is active, i.e. the next span starts a trace."""
+    return not trace.get_current_span().get_span_context().is_valid
+
+
+def _trace_name_scope(name: str) -> AbstractContextManager[Any]:
+    """Propagate the trace name to every observation created under the root span."""
+    if _LANGFUSE_CLIENT is None:
+        return nullcontext()
+    from langfuse import propagate_attributes
+
+    return propagate_attributes(trace_name=redact_secrets(name))
+
+
 @asynccontextmanager
 async def traced_span(
     name: str,
@@ -231,7 +254,9 @@ async def traced_span(
     tracer_name: str,
     attributes: Mapping[str, Any],
 ) -> AsyncIterator[trace.Span]:
-    with get_tracer(tracer_name).start_as_current_span(
+    is_root = _is_active_root_span()
+    scope = _trace_name_scope(name) if is_root else nullcontext()
+    with scope, get_tracer(tracer_name).start_as_current_span(
         name,
         record_exception=False,
         set_status_on_exception=False,
@@ -239,6 +264,10 @@ async def traced_span(
         safe_attributes, _ = _sanitize_trace_attributes(attributes)
         for key, value in safe_attributes.items():
             span.set_attribute(key, value)
+        if is_root and getattr(span, "parent", None) is None:
+            # Name the trace explicitly so it never depends on span ingestion
+            # order, and so child observations inherit a stable trace name.
+            span.set_attribute("langfuse.trace.name", redact_secrets(name))
         try:
             yield span
         except Exception:

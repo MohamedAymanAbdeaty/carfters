@@ -108,12 +108,15 @@ def test_enabled_langfuse_exports_masked_span_and_generation(monkeypatch: Any) -
     assert inbound_attrs["channel"] == "console"
     assert inbound_attrs["message_kind"] == "voice"
     assert inbound_attrs["execution_path"] == "FAST_INQUIRY"
+    assert inbound_attrs["langfuse.trace.name"] == "langfuse-e2e-inbound"
     assert "thread_id" not in inbound_attrs
     assert "input.value" not in inbound_attrs
 
     generation_attrs = dict(generation.attributes)
     assert generation_attrs["langfuse.observation.type"] == "generation"
     assert generation_attrs["langfuse.observation.model.name"] == "gemini-integration-test"
+    # Trace-level attributes propagate to nested observations, not just the root.
+    assert generation_attrs["langfuse.trace.name"] == "langfuse-e2e-inbound"
     assert json.loads(generation_attrs["langfuse.observation.usage_details"]) == {
         "input": 11,
         "output": 7,
