@@ -188,7 +188,9 @@ def verify_numeric_grounding(
         ):
             continue
         if _CLOCK_LOOSE_RE.search(window) and any(
-            num_str in tm for tm in _CLOCK_LOOSE_RE.findall(window) if tm.zfill(5) in grounded_tokens or tm in grounded_tokens
+            num_str in tm
+            for tm in _CLOCK_LOOSE_RE.findall(window)
+            if tm.zfill(5) in grounded_tokens or tm in grounded_tokens
         ):
             continue
         if _CURRENCY_UNIT_CONTEXT.search(window):
@@ -626,15 +628,19 @@ class PlanExecutor:
                 req_units = card.oven_slot.required_oven_units if card.oven_slot else 1
                 max_u = self.registry.scheduler.max_oven_units
                 slot_ok = (used + req_units) <= max_u
-                checks.append({"check": "live_oven_capacity", "ok": slot_ok, "used": used, "req": req_units})
-                if not slot_ok and decision.action == "approve" and card.oven_slot and card.oven_slot.available:
+                checks.append(
+                    {"check": "live_oven_capacity", "ok": slot_ok, "used": used, "req": req_units}
+                )
+                if not slot_ok and decision.action == "approve":
                     errors.append(
-                        f"Oven slot capacity changed since card dispatch ({used}+{req_units} > {max_u})"
+                        f"Oven slot capacity is unavailable at commit time ({used}+{req_units} > {max_u})"
                     )
             except ValueError as exc:
                 checks.append({"check": "live_oven_capacity", "ok": False, "error": str(exc)})
         else:
-            checks.append({"check": "live_oven_capacity", "ok": True, "replayed_already_committed": True})
+            checks.append(
+                {"check": "live_oven_capacity", "ok": True, "replayed_already_committed": True}
+            )
 
         # Re-check inventory availability
         stock = await gateway.read_inventory()
@@ -671,7 +677,13 @@ class PlanExecutor:
                         InvoiceBackend(tmp_settings).generate_arabic_pdf, inv_req
                     )
                     pdf_preview_bytes = tmp_res.file_size_bytes
-                checks.append({"check": "pdf_in_memory_render", "ok": pdf_preview_bytes > 500, "bytes": pdf_preview_bytes})
+                checks.append(
+                    {
+                        "check": "pdf_in_memory_render",
+                        "ok": pdf_preview_bytes > 500,
+                        "bytes": pdf_preview_bytes,
+                    }
+                )
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"PDF dry-run render failed: {exc}")
                 checks.append({"check": "pdf_in_memory_render", "ok": False})
@@ -866,7 +878,9 @@ class PlanExecutor:
                         customer_name=card.customer_name,
                         slot_start=slot_start,
                         slot_end=slot_end,
-                        required_oven_units=card.oven_slot.required_oven_units if card.oven_slot else 1,
+                        required_oven_units=card.oven_slot.required_oven_units
+                        if card.oven_slot
+                        else 1,
                         summary=f"{order_id} - {card.customer_name}",
                         description=card.summary_en,
                     )
@@ -1036,9 +1050,7 @@ class PlanExecutor:
         compensating: list[str] = []
 
         # 1. Read back order from Sheets/SQLite
-        orders, bookings = await asyncio.gather(
-            gateway.list_orders(), gateway.list_oven_bookings()
-        )
+        orders, bookings = await asyncio.gather(gateway.list_orders(), gateway.list_oven_bookings())
         found_order = next((o for o in orders if o.get("order_id") == order_id), None)
         if found_order and found_order.get("status") == "confirmed":
             checks.append({"target": "orders_store", "ok": True, "order_id": order_id})
@@ -1071,7 +1083,9 @@ class PlanExecutor:
             if pdf_p.exists() and pdf_p.stat().st_size > 500:
                 actual_sha = hashlib.sha256(pdf_p.read_bytes()).hexdigest()
                 sha_ok = actual_sha == invoice_result.get("sha256_digest")
-                checks.append({"target": "arabic_pdf_invoice", "ok": sha_ok, "sha256": actual_sha[:16]})
+                checks.append(
+                    {"target": "arabic_pdf_invoice", "ok": sha_ok, "sha256": actual_sha[:16]}
+                )
                 if not sha_ok:
                     failures.append(f"Invoice SHA-256 mismatch for {order_id}")
                     compensating.append("Regenerate Arabic PDF invoice")
@@ -1083,7 +1097,13 @@ class PlanExecutor:
         # 4. Verify message dispatch effect proof
         msg_eff = self.ledger.get_effect(approval_id, "send_customer_confirmation")
         if msg_eff and msg_eff.get("status") == "committed" and msg_eff.get("external_id"):
-            checks.append({"target": "customer_notification", "ok": True, "message_id": msg_eff["external_id"]})
+            checks.append(
+                {
+                    "target": "customer_notification",
+                    "ok": True,
+                    "message_id": msg_eff["external_id"],
+                }
+            )
         else:
             failures.append("Customer notification delivery proof missing")
             checks.append({"target": "customer_notification", "ok": False})
