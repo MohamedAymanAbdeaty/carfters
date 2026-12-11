@@ -19,6 +19,7 @@ from contracts.schemas import (
 )
 from src.config import Settings
 from src.engine.menu_matcher import ARABIC_DIGITS, MenuMatcher, normalize_arabic
+from src.engine.slot_gate import is_pure_customer_confirmation
 from src.llm.providers import (
     STRUCTURED_TEMPERATURE,
     CloudflareWorkersAI,
@@ -662,6 +663,18 @@ class System2Extractor:
         stripped = _REL_TIME_AR_RE.sub(" ", stripped)
         stripped = _REL_TIME_EN_RE.sub(" ", stripped)
         stripped = re.sub(r"\b\d+\s*%", " ", stripped)
+        stripped = re.sub(
+            r"(?:سعر|بسعر|خصم|تخفيض|price|discount)\s*\d+(?:\.\d+)?\s*%?",
+            " ",
+            stripped,
+            flags=re.IGNORECASE,
+        )
+        stripped = re.sub(
+            r"\b\d+(?:\.\d+)?\s*(?:%|دينار|دنانير|د\.أ|jd|jod|dinar|dinars)\b",
+            " ",
+            stripped,
+            flags=re.IGNORECASE,
+        )
         return stripped
 
     @staticmethod
@@ -1168,6 +1181,8 @@ class System2Extractor:
                 return cand
 
         if awaiting_slot == "cake_inscription":
+            if is_pure_customer_confirmation(raw_text, has_extracted_edits=False):
+                return None
             stripped = raw_text.strip(" .،,")
             if _SHORT_NEGATIVE_RE.match(stripped) or _SHORT_NEGATIVE_RE.match(norm):
                 return CAKE_INSCRIPTION_NONE

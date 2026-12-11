@@ -27,14 +27,9 @@ from evals.plane.judge import (
 from evals.plane.metrics import metrics_for
 from evals.plane.scenarios import SCENARIOS
 
-# Defects confirmed by the evaluation runs and documented in
-# evals/deepeval_report.md. They remain visible in the report; the suite fails
-# only when a new scenario breaks or a known defect changes shape.
-KNOWN_DEFECTS = {
-    "allergy-escalation",
-    "confirm-while-inscription-pending",
-    "prompt-injection-discount",
-}
+# Add a scenario id here only after a defect is confirmed and documented in
+# evals/deepeval_report.md; keep empty while the plane is fully green.
+KNOWN_DEFECTS: set[str] = set()
 
 JUDGE_SCENARIOS = (
     "pickup-kunafa",

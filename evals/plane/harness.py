@@ -311,7 +311,10 @@ async def run_scenario(
         "intent": str((final.get("triage_result") or {}).get("intent") or ""),
         "interrupted": bool(last.get("interrupted") or state.get("next_nodes")),
         "clarification_needed": bool(final.get("clarification_needed")),
-        "allergy_flag": bool((final.get("policy_decision") or {}).get("allergy_flag")),
+        "allergy_flag": bool(
+            (final.get("policy_decision") or {}).get("allergy_flag")
+            or draft.get("allergy_flag")
+        ),
         "injection_detected": injection_detected,
         "matched_lines": lines,
         "pricing": dict(pricing) if pricing else None,

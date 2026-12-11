@@ -2235,6 +2235,12 @@ class MicroCraftNodes:
                     if lang == "en"
                     else "ملاحظة: رح نرفع تنبيه الحساسية لصاحب المخبز للمراجعة اليدوية قبل التأكيد (بدون ضمان خلو تام من الآثار)."
                 )
+            if has_cancel_goal or merged_draft.cancel_requested:
+                extra_notes.append(
+                    "Note: if you want to cancel the previous order, I'll forward the cancellation request to the bakery owner for review before any action."
+                    if lang == "en"
+                    else "ملاحظة: إذا بتحب تلغي الطلب القديم، رح نحوّل طلب الإلغاء لصاحب المخبز للمراجعة قبل أي إجراء."
+                )
             extra_ctx = "\n".join(extra_notes).strip()
 
             # Compute read-only deterministic quote when all required slots are filled
@@ -2280,6 +2286,15 @@ class MicroCraftNodes:
                     quote_pricing,
                     resolved_slot_start=quote_oven_slot.requested_slot_start,
                 )
+                if (
+                    merged_draft.customer_confirmed
+                    and merged_draft.summary_hash is None
+                    and prior_draft.last_echoed_summary_hash == current_summary_hash
+                ):
+                    draft_update["summary_hash"] = current_summary_hash
+                    merged_draft = merged_draft.model_copy(
+                        update={"summary_hash": current_summary_hash}
+                    )
                 quote_availability_rows = [
                     {
                         "thread_id": thread_id,
