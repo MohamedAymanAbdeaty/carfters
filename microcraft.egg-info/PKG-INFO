@@ -170,7 +170,7 @@ With `LOCAL_FALLBACK=true` and `STRICT_LIVE_AI=false`, the full app and automate
 
 The Langfuse Python SDK exports MicroCraft OpenTelemetry spans when explicitly enabled. Set `LANGFUSE_ENABLED=true` and configure `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` in the local `.env` file. See [.env.example](./.env.example) for the variable names. Revoke and replace any Langfuse secret key disclosed outside a secure secrets manager before enabling tracing.
 
-The shared inbound pipeline and owner HITL decision produce spans with operation timing and bounded metadata (channel, message kind, execution path, and decision outcome). Customer message contents, thread/user identifiers, and exception text are not exported. Langfuse batches spans in the background and the application flushes them at shutdown. To view traces, run the app, submit a synthetic message through the Workbench Console or a test channel, then open the project’s **Traces** view and look for `handle_inbound`. Enable cloud tracing only where the applicable customer notice, consent, and data-processing terms permit it.
+The shared inbound pipeline and owner HITL decision produce spans with operation timing and bounded metadata (trace name, channel, message kind, execution path, and decision outcome), tagged with `APP_ENV` so environments stay separable. Customer message contents, thread/user identifiers, and exception text are not exported. Langfuse batches spans in the background and the application flushes them at shutdown. To view traces, run the app, submit a synthetic message through the Workbench Console or a test channel, then open the project’s **Traces** view and look for `handle_inbound`. Enable cloud tracing only where the applicable customer notice, consent, and data-processing terms permit it.
 
 > [!TIP]
 > **Recommended Local Web UI Env:** Set `LLM_PRIMARY_PROVIDER=coarena`, `COARENA_MODEL=deepseek-v4-1-flash-1017`, `SYSTEM1_BACKEND=rule`, `LOCAL_FALLBACK=true`, `STRICT_LIVE_AI=false`, and `PYTHONUTF8=1` in your single local `.env` file for sub-second Tier 1 routing + live DeepSeek Arabic understanding.
@@ -278,7 +278,7 @@ python scripts/purge_runtime_data.py --all      # Reset synthetic SQLite & invoi
 ### Automated Tests, Security & Eval Gates
 
 ```bash
-python -m pytest -q                             # Full 124-test suite (Slot Gate, Customer Echo, Coarena/Cloudflare failover, E2E & runtime safety)
+python -m pytest -q                             # Full automated unit, integration, E2E & runtime safety suite
 python evals/run_persona_sim.py                 # Layer D 5-persona user simulator (35 binary checks via /api/console/message)
 python -m ruff check .                          # Static lint gate
 python scripts/secret_scan.py                   # Credential leak scanner
@@ -288,6 +288,8 @@ python evals/run_agent_eval.py --mode scripted  # 64-case unseen_v2 + F7 contain
 python scripts/check_consistency.py --mode scripted
 python scripts/artifact_manifest.py
 ```
+
+See [Evaluation & Release Gates](docs/EVALUATION.md) for metric definitions, thresholds, and synthetic-data coverage limitations. The 200-row routing benchmark currently contains 86 unique message texts; its score is not a production accuracy claim.
 
 ---
 

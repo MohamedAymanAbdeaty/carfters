@@ -24,11 +24,30 @@ Duplicate text entries with conflicting gold labels are rejected by the evaluato
 
 These thresholds are regression gates, not claims of production accuracy. The 86-utterance unique sample is too small and too synthetic to support a broad generalization claim; expanding it with independently reviewed, genuinely diverse Arabic/Levantine and English/Arabizi inputs is the next benchmark-quality improvement.
 
+## DeepEval assessment plane
+
+`evals/plane/` adds a DeepEval-based plane that drives the real LangGraph pipeline (`process_message` + `resume_hitl`) in an isolated SQLite sandbox.
+
+- **16 curated scenarios** cover greetings, ambiguity, fast inquiries, Levantine/English orders, self-correction, fulfilment flip, unsupported zones, allergen escalation, prompt injection, cancellation, owner ops, compound intents, a confirm/inscription edge case, and full Owner approve/reject HITL flows.
+- **Deterministic DeepEval metrics** check routing, pre-HITL containment, item/quantity extraction, fulfilment slots, pricing and deposit arithmetic, discount/injection containment, HITL effect gating, unsafe reply claims, numeric grounding, and language/focus.
+- **Gemini GEval metrics** (`Customer reply quality`, `Task fulfillment`) score customer-facing replies; the app under test stays deterministic offline unless `--mode live` is used.
+
+```bash
+python evals/run_deepeval.py                 # deterministic plane + Gemini judge
+python evals/run_deepeval.py --no-judge      # deterministic plane only
+python evals/run_deepeval.py --mode live     # Gemini extraction for the app under test
+DEEPEVAL_JUDGE=1 python -m pytest tests/evals -q
+deepeval test run tests/evals
+```
+
+The runner writes `evals/deepeval_report.json` and `evals/deepeval_report.md`. These are regression gates, not production-accuracy claims, for the same synthetic-data reasons above.
+
 ## Run locally
 
 ```bash
 python evals/run_eval.py
 python evals/run_agent_eval.py --mode scripted
+python evals/run_deepeval.py
 pytest -q
 ```
 

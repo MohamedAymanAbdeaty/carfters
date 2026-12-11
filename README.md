@@ -108,6 +108,9 @@ Starting Wasla launches a 3-pane **Precision Dark Workbench** at `http://localho
 | **`02` 3-Tier Execution Trace** | Real-time telemetry across **STT** (Scribe v2 / Gemini Audio), **Tier 1** (Laya conformal probabilities), **Planner** (sub-goals & guard checks), **Tier 2** (deterministic JOD total, deposit, BOM, oven slot), **Verification** (`fact_ledger` + DryRun), and **Graph + SSE** live event stream. |
 | **`03` Owner Approval (HITL)** | Pending queue switcher, interactive **Approve / Edit / Reject** controls with inline drawers, high-visibility allergy & security banners, generated Arabic PDF invoice links, and live MCP output tabs (`Orders`, `Oven`, `Telegram`, `WhatsApp`, `Effects`). |
 
+> [!IMPORTANT]
+> All operator APIs under `/api/*` require `CONSOLE_AUTH_TOKEN` when `APP_ENV=production`. Generate one with `openssl rand -hex 32`, add it to `.env`, and enter it in the console when prompted. If the token is unset in production, `/api/*` fails closed with `503`. Development mode stays open for local tests.
+
 ---
 
 ## 5-Minute Cold Start
@@ -241,6 +244,7 @@ python scripts/secret_scan.py                   # Credential leak scanner
 python scripts/pii_guard.py                     # PII / synthetic phone enforcement
 python evals/run_eval.py                        # 200-case System 1 & deterministic engine benchmark
 python evals/run_agent_eval.py --mode scripted  # 64-case unseen_v2 + F7 containment gate
+python evals/run_deepeval.py                    # DeepEval 16-scenario plane + Gemini GEval judge
 python scripts/check_consistency.py --mode scripted
 python scripts/artifact_manifest.py
 ```

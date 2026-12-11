@@ -45,6 +45,7 @@ dev = [
     "ruff>=0.7.0",
     "mypy>=1.13.0",
     "pre-commit>=4.0.0",
+    "deepeval>=4.3.0",
 ]
 ml = [
     "transformers>=4.45.0",
@@ -70,6 +71,9 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "deepeval_judge: live Gemini LLM-as-a-judge evaluation (set DEEPEVAL_JUDGE=1)",
+]
 
 [tool.mypy]
 python_version = "3.11"

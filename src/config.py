@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     app_env: str = Field(default="development")
     app_host: str = Field(default="0.0.0.0")
     app_port: int = Field(default=8000)
+    # Shared secret required on every /api/* request (Judge Console + operator APIs).
+    # Empty is allowed only outside production; production fails closed without it.
+    console_auth_token: str = Field(default="")
     log_level: str = Field(default="INFO")
     local_fallback: bool = Field(default=True)
     strict_live_ai: bool = Field(default=False)
@@ -125,7 +128,7 @@ class Settings(BaseSettings):
     whatsapp_api_version: str = Field(default="v21.0")
     whatsapp_phone_number_id: str = Field(default="")
     whatsapp_access_token: str = Field(default="")
-    whatsapp_verify_token: str = Field(default="microcraft-verify-token-example")
+    whatsapp_verify_token: str = Field(default="")
     whatsapp_app_secret: str = Field(default="")
     owner_whatsapp_number: str = Field(default="0790000999")
     bakery_name_ar: str = Field(default="مخبز وحلويات الجادور البيتي")

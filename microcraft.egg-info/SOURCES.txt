@@ -91,8 +91,10 @@ tests/test_cloudflare_provider.py
 tests/test_contracts.py
 tests/test_conversation_flow.py
 tests/test_deterministic_engine.py
+tests/test_eval_quality_gates.py
 tests/test_graph_all_paths.py
 tests/test_hitl_replay_idempotency.py
+tests/test_langfuse_integration.py
 tests/test_mcp_servers.py
 tests/test_observability.py
 tests/test_order_flow_e2e.py

@@ -177,19 +177,38 @@ class AuditLedger:
                 for r in conn.execute("PRAGMA table_info(hitl_dispatch_guard)").fetchall()
             }
             migrations = [
-                ("card_version", "INTEGER NOT NULL DEFAULT 1"),
-                ("supersedes_approval_id", "TEXT"),
-                ("channel", "TEXT NOT NULL DEFAULT 'whatsapp'"),
-                ("owner_target", "TEXT"),
-                ("delivery_message_id", "TEXT"),
-                ("reminder_sent_at", "TEXT"),
-                ("expires_at", "TEXT"),
+                (
+                    "card_version",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN card_version INTEGER NOT NULL DEFAULT 1",
+                ),
+                (
+                    "supersedes_approval_id",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN supersedes_approval_id TEXT",
+                ),
+                (
+                    "channel",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN channel TEXT NOT NULL DEFAULT 'whatsapp'",
+                ),
+                (
+                    "owner_target",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN owner_target TEXT",
+                ),
+                (
+                    "delivery_message_id",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN delivery_message_id TEXT",
+                ),
+                (
+                    "reminder_sent_at",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN reminder_sent_at TEXT",
+                ),
+                (
+                    "expires_at",
+                    "ALTER TABLE hitl_dispatch_guard ADD COLUMN expires_at TEXT",
+                ),
             ]
-            for col_name, col_def in migrations:
+            for col_name, statement in migrations:
                 if col_name not in cols:
-                    conn.execute(
-                        f"ALTER TABLE hitl_dispatch_guard ADD COLUMN {col_name} {col_def}"
-                    )
+                    conn.execute(statement)
             conn.commit()
 
     @staticmethod

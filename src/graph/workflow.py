@@ -331,16 +331,18 @@ class MicroCraftWorkflowEngine:
         await self._ensure_started()
         if self._conn is None:
             return
-        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+        statements = {
+            "checkpoints": "DELETE FROM checkpoints WHERE thread_id = ?",
+            "checkpoint_blobs": "DELETE FROM checkpoint_blobs WHERE thread_id = ?",
+            "checkpoint_writes": "DELETE FROM checkpoint_writes WHERE thread_id = ?",
+        }
+        for table, delete_sql in statements.items():
             cur = await self._conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
                 (table,),
             )
             if await cur.fetchone():
-                await self._conn.execute(
-                    f"DELETE FROM {table} WHERE thread_id = ?",
-                    (thread_id,),
-                )
+                await self._conn.execute(delete_sql, (thread_id,))
         await self._conn.commit()
 
     @staticmethod

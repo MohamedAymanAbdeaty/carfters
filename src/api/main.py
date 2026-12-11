@@ -129,6 +129,39 @@ def create_app(
         lifespan=lifespan,
     )
 
+    def _console_request_authorized(request: Request) -> bool:
+        configured = (settings.console_auth_token or "").strip()
+        if not configured:
+            return settings.app_env.strip().lower() not in {"production", "prod"}
+        provided = request.headers.get("X-Console-Token", "").strip()
+        if not provided:
+            authorization = request.headers.get("Authorization", "").strip()
+            if authorization.lower().startswith("bearer "):
+                provided = authorization[7:].strip()
+        if not provided and (
+            request.url.path.startswith("/api/trace/")
+            or request.url.path.startswith("/api/invoices/")
+        ):
+            provided = (request.query_params.get("token") or "").strip()
+        return bool(provided) and hmac.compare_digest(provided, configured)
+
+    @application.middleware("http")
+    async def console_auth_middleware(request: Request, call_next):
+        if request.url.path.startswith("/api/") and not _console_request_authorized(request):
+            if not (settings.console_auth_token or "").strip():
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": "Console API disabled: CONSOLE_AUTH_TOKEN is not configured"
+                    },
+                )
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Missing or invalid console token"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return await call_next(request)
+
     @application.exception_handler(Exception)
     async def global_exception_boundary(request: Request, exc: Exception) -> JSONResponse:
         trace_id = uuid.uuid4().hex[:8]
@@ -473,8 +506,11 @@ def create_app(
         hub_verify_token: str = Query(default="", alias="hub.verify_token"),
         hub_challenge: str = Query(default="", alias="hub.challenge"),
     ) -> PlainTextResponse:
-        if hub_mode == "subscribe" and hmac.compare_digest(
-            hub_verify_token, settings.whatsapp_verify_token
+        configured_verify_token = (settings.whatsapp_verify_token or "").strip()
+        if (
+            hub_mode == "subscribe"
+            and configured_verify_token
+            and hmac.compare_digest(hub_verify_token, configured_verify_token)
         ):
             return PlainTextResponse(hub_challenge)
         raise HTTPException(status_code=403, detail="WhatsApp verification token mismatch")
@@ -482,12 +518,19 @@ def create_app(
     @application.post("/webhook/whatsapp")
     async def whatsapp_webhook(request: Request) -> dict[str, Any]:
         raw_body = await request.body()
-        if settings.whatsapp_app_secret:
+        app_secret = (settings.whatsapp_app_secret or "").strip()
+        if not app_secret:
+            if settings.app_env.strip().lower() in {"production", "prod"}:
+                raise HTTPException(
+                    status_code=503,
+                    detail="WhatsApp webhook disabled: WHATSAPP_APP_SECRET is not configured",
+                )
+        else:
             import hashlib
 
             sig = request.headers.get("X-Hub-Signature-256", "")
             expected = "sha256=" + hmac.new(
-                settings.whatsapp_app_secret.encode("utf-8"),
+                app_secret.encode("utf-8"),
                 raw_body,
                 hashlib.sha256,
             ).hexdigest()
