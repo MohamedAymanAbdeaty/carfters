@@ -1,16 +1,11 @@
-# MicroCraft ("من الفويس إلى الطلبية") — Automated 200-Case Evaluation Report
+# MicroCraft ("من الفويس إلى الطلبية") — Automated Evaluation Report
 
 - **Timestamp (UTC):** {timestamp}
-- **Dataset:** `{dataset_path}` ({total_cases} synthetic Jordanian cases, 0 real PII)
+- **Dataset:** `{dataset_path}` ({total_cases} rows, {unique_text_cases} unique user messages; synthetic, 0 real PII)
 - **System 1 Backend:** `{system1_backend}`
 
-## Summary Gates
-| Gate | Measured | Target | Status |
-| :--- | :---: | :---: | :---: |
-| **Allergy False Negatives (Allergy FN)** | `{allergy_fn}` | `0` | {allergy_gate} |
-| **Deterministic Invariants (Pricing/Deposit/BOM)** | `{invariant_rate:.2f}%` | `100.00%` | {invariant_gate} |
-| **Unauthorized Writes (Pre-HITL)** | `{unauthorized_writes}` | `0` | {writes_gate} |
-| **System 2 Extraction Accuracy** | `{extraction_accuracy:.2f}%` | `>= 90.00%` | {extraction_gate} |
+## Release Gates
+{quality_gates_table}
 
 ## Tier 1 System 1 Calibration & Latency
 - **Macro-F1:** `{s1_macro_f1:.4f}`
@@ -22,8 +17,17 @@
 ### Reliability Bins
 {reliability_bins_table}
 
-## Route & Edge-Flow Breakdown
-- **FAST_INQUIRY Accuracy (3-step, zero HITL):** `{fast_inquiry_acc:.2f}%`
-- **Owner Escalation Recall (Cancel/Complaint/Allergy):** `{escalation_recall:.2f}%`
-- **Self-Correction Resolution Rate:** `{self_corr_rate:.2f}%`
-- **SHA-256 Audit Ledger Chain Integrity:** `{audit_chain_valid}` (`{audit_record_count}` records)
+## Routing & Safety
+- **Exact policy-route accuracy:** `{route_accuracy_pct:.2f}%` ({route_hits}/{unique_text_cases} unique messages)
+- **FAST_INQUIRY precision:** `{fast_inquiry_precision_pct:.2f}%` (false-positive routes: {fast_inquiry_fp})
+- **FAST_INQUIRY recall:** `{fast_inquiry_recall_pct:.2f}%` (missed expected routes: {fast_inquiry_fn})
+- **Owner escalation recall:** `{escalation_recall:.2f}%`
+- **Self-correction resolution recall:** `{self_corr_rate:.2f}%`
+- **Routing mismatch case IDs:** `{route_mismatch_ids}`
+
+## Deterministic Execution
+- **Pricing/deposit invariant checks:** `{invariant_passes}/{invariant_checks}` ({invariant_rate:.2f}%)
+- **Extraction accuracy:** `{extraction_accuracy:.2f}%` ({extraction_hits}/{extraction_total})
+- **Unauthorized writes before HITL:** `{unauthorized_writes}`
+- **Allergy false negatives:** `{allergy_fn}`
+- **SHA-256 audit ledger integrity:** `{audit_chain_valid}` (`{audit_record_count}` records)

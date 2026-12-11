@@ -144,7 +144,11 @@ class System2Responder:
             parts.append(", ".join(item_strs) if lang == "en" else "، ".join(item_strs))
 
         if draft.fulfillment_method == "pickup":
-            parts.append("pickup from Tabarbour (0.00 JOD)" if lang == "en" else "استلام من المطبخ في طبربور (0.00 د.أ)")
+            parts.append(
+                "pickup from Tabarbour (0.00 JOD)"
+                if lang == "en"
+                else "استلام من المطبخ في طبربور (0.00 د.أ)"
+            )
         elif draft.fulfillment_method == "delivery":
             if draft.delivery_zone:
                 fee_txt = (
@@ -257,9 +261,7 @@ class System2Responder:
                 f"القائمة الكاملة ({len(items)} صنف):"
                 if is_full_menu
                 else (
-                    "Highlights from our menu:"
-                    if lang == "en"
-                    else "أبرز الأصناف المتوفرة لدينا:"
+                    "Highlights from our menu:" if lang == "en" else "أبرز الأصناف المتوفرة لدينا:"
                 )
             )
         )
@@ -277,7 +279,7 @@ class System2Responder:
 
         if not is_full_menu and total_catalog_count > len(items):
             blocks.append(
-                f"\nReply \"full menu\" to view all {total_catalog_count} items."
+                f'\nReply "full menu" to view all {total_catalog_count} items.'
                 if lang == "en"
                 else f"\nلعرض كل الأصناف ({total_catalog_count} صنف) اكتب «المنيو الكامل»."
             )
@@ -308,15 +310,11 @@ class System2Responder:
                     q = ""
             if q:
                 blocks.append(
-                    f"\nTo continue your order: {q}"
-                    if lang == "en"
-                    else f"\nولإكمال طلبك: {q}"
+                    f"\nTo continue your order: {q}" if lang == "en" else f"\nولإكمال طلبك: {q}"
                 )
         elif not is_full_menu:
             blocks.append(
-                "Which item would you like to order?"
-                if lang == "en"
-                else "أي صنف بتحب تطلب اليوم؟"
+                "Which item would you like to order?" if lang == "en" else "أي صنف بتحب تطلب اليوم؟"
             )
         return "\n".join(blocks).strip()
 
@@ -350,14 +348,17 @@ class System2Responder:
         elif not matched_zones:
             # No hardcoded prices: category overview only. Exact prices come from the catalog per item.
             parts.append(
-                "We offer custom celebration cakes, maamoul, kunafa, pastries, and homemade Jordanian dishes. "
-                "Tell me which item and I'll give you its exact price."
+                "Tell me the exact item you're interested in, and I'll check its current catalog price."
                 if lang == "en"
-                else "متوفر لدينا: كيكات مناسبات، معمول، كنافة، معجنات، وطبخ بيتي أردني. احكيلي أي صنف وبعطيك سعره بالضبط."
+                else "احكيلي اسم الصنف بالتحديد، وبفحص لك سعره الحالي من قائمة الأصناف."
             )
 
         # Delivery evidence is derived ONLY from the zone table passed in this request.
-        listed_zones = [z for z in (supported_zones or []) if z.available] if not matched_zones and not matched_items else []
+        listed_zones = (
+            [z for z in (supported_zones or []) if z.available]
+            if not matched_zones and not matched_items
+            else []
+        )
 
         if matched_zones:
             for z in matched_zones:
@@ -415,9 +416,7 @@ class System2Responder:
                     q = ""
             if q:
                 resume_prompt = (
-                    f"\nTo continue your order: {q}"
-                    if lang == "en"
-                    else f"\nولإكمال طلبك: {q}"
+                    f"\nTo continue your order: {q}" if lang == "en" else f"\nولإكمال طلبك: {q}"
                 )
 
         fallback_reply = "\n".join(parts) + resume_prompt
@@ -484,7 +483,10 @@ class System2Responder:
                 f"Your order draft ({card.approval_id}) has been prepared and sent to the bakery owner for approval (not confirmed yet)."
             )
             if card.lines:
-                item_parts = [f"{ln.quantity:g}× {ln.name_en} ({ln.line_total_jod:.2f} JOD)" for ln in card.lines]
+                item_parts = [
+                    f"{ln.quantity:g}× {ln.name_en} ({ln.line_total_jod:.2f} JOD)"
+                    for ln in card.lines
+                ]
                 lines.append("• Items: " + ", ".join(item_parts))
             if card.pricing:
                 lines.append(
@@ -514,7 +516,11 @@ class System2Responder:
                 else:
                     lines.append(f"• Requested time: {slot_txt}")
             if card.customer_name or card.customer_phone:
-                cust_lbl = "Customer" if card.customer_name in (None, "", "عميل", "ضيف") else card.customer_name
+                cust_lbl = (
+                    "Customer"
+                    if card.customer_name in (None, "", "عميل", "ضيف")
+                    else card.customer_name
+                )
                 lines.append(f"• Contact: {cust_lbl} ({card.customer_phone})")
             if card.allergy_banner:
                 lines.append(
@@ -525,10 +531,15 @@ class System2Responder:
                 f"تم تجهيز ملخص الطلب ({card.approval_id}) وإرساله لموافقة المالك (بانتظار التأكيد — غير مؤكد بعد)."
             )
             if card.lines:
-                item_parts = [f"{ln.quantity:g}× {ln.name_ar} ({ln.line_total_jod:.2f} د.أ)" for ln in card.lines]
+                item_parts = [
+                    f"{ln.quantity:g}× {ln.name_ar} ({ln.line_total_jod:.2f} د.أ)"
+                    for ln in card.lines
+                ]
                 lines.append("• الأصناف: " + "، ".join(item_parts))
             if card.pricing:
-                zone_lbl = card.delivery_zone or ("استلام من المطبخ" if card.delivery_mode == "pickup" else card.delivery_mode)
+                zone_lbl = card.delivery_zone or (
+                    "استلام من المطبخ" if card.delivery_mode == "pickup" else card.delivery_mode
+                )
                 addr_lbl = f" — {card.delivery_address}" if card.delivery_address else ""
                 lines.append(
                     f"• التسليم: {zone_lbl}{addr_lbl} (التوصيل {card.pricing.delivery_fee_jod:.2f} د.أ)"
@@ -547,7 +558,9 @@ class System2Responder:
                         for s in card.oven_slot.suggested_slots[:3]
                         if s.get("slot_start")
                     ]
-                    alt_msg = f" المواعيد المتاحة البديلة: {'، '.join(alt_strs)}." if alt_strs else ""
+                    alt_msg = (
+                        f" المواعيد المتاحة البديلة: {'، '.join(alt_strs)}." if alt_strs else ""
+                    )
                     lines.append(
                         f"• الموعد المطلوب ({slot_txt}) غير متاح حالياً بسبب مدة التحضير المطلوبة ({int(card.oven_slot.min_lead_hours_required)} ساعة) أو ضغط الفرن.{alt_msg}"
                     )
@@ -556,7 +569,9 @@ class System2Responder:
             if card.customer_name or card.customer_phone:
                 lines.append(f"• التواصل: {card.customer_name} ({card.customer_phone})")
             if card.allergy_banner:
-                lines.append("• تنبيه: تم تحويل ملاحظة الحساسية للمالك لمراجعة السلامة قبل التأكيد.")
+                lines.append(
+                    "• تنبيه: تم تحويل ملاحظة الحساسية للمالك لمراجعة السلامة قبل التأكيد."
+                )
 
         fallback_reply = "\n".join(lines)
 
@@ -584,9 +599,13 @@ class System2Responder:
             ),
             "allergy_escalated_to_owner": bool(card.allergy_banner),
             "deposit_rate": f"{int(round(DEPOSIT_RATE * 100))}%",
-            "min_lead_hours_required": int(card.oven_slot.min_lead_hours_required) if card.oven_slot else None,
+            "min_lead_hours_required": int(card.oven_slot.min_lead_hours_required)
+            if card.oven_slot
+            else None,
             "oven_slot_available": bool(card.oven_slot.available) if card.oven_slot else True,
-            "requested_slot": card.oven_slot.requested_slot_start[:16].replace("T", " ") if card.oven_slot else "",
+            "requested_slot": card.oven_slot.requested_slot_start[:16].replace("T", " ")
+            if card.oven_slot
+            else "",
             "suggested_slots": [
                 s.get("slot_start", "")[:16].replace("T", " ")
                 for s in (card.oven_slot.suggested_slots[:3] if card.oven_slot else [])
@@ -624,16 +643,19 @@ class System2Responder:
         lang: Literal["en", "ar"] = "ar"
         if raw_customer_text or chat_history:
             lang = detect_reply_language(raw_customer_text, chat_history)
-        elif (card.delivery_address or "").strip() and re.search(
-            r"^[A-Za-z0-9\s,'\.-]+$", (card.delivery_address or "").strip()
-        ) or (card.customer_name or "").strip() and re.search(
-            r"^[A-Za-z\s'\-]+$", (card.customer_name or "").strip()
+        elif (
+            (card.delivery_address or "").strip()
+            and re.search(r"^[A-Za-z0-9\s,'\.-]+$", (card.delivery_address or "").strip())
+            or (card.customer_name or "").strip()
+            and re.search(r"^[A-Za-z\s'\-]+$", (card.customer_name or "").strip())
         ):
             lang = "en"
 
         if decision.action == "reject":
             reason = decision.owner_reason or (
-                "oven schedule capacity" if lang == "en" else "انشغال جدول الفرن أو عدم توفر الموعد المطلوب"
+                "oven schedule capacity"
+                if lang == "en"
+                else "انشغال جدول الفرن أو عدم توفر الموعد المطلوب"
             )
             fallback_reply = (
                 f"Sorry, your order ({card.approval_id}) could not be confirmed: {reason}."
@@ -655,7 +677,9 @@ class System2Responder:
 
         if card.card_type in {"cancel_escalation", "complaint_escalation"}:
             notes = decision.edited_notes or decision.owner_reason or "تمت المتابعة من إدارة المطبخ"
-            fallback_reply = f"قرار الإدارة بخصوص طلبك ({card.existing_order_id or card.approval_id}): {notes}."
+            fallback_reply = (
+                f"قرار الإدارة بخصوص طلبك ({card.existing_order_id or card.approval_id}): {notes}."
+            )
             return self._generate_reply(
                 purpose="Concise owner escalation decision notice",
                 raw_customer_text=card.summary_ar,
@@ -669,19 +693,14 @@ class System2Responder:
                 allow_welcome=False,
             )
 
-        total = (
-            final_pricing.total_jod
-            if final_pricing
-            else (decision.edited_total_jod or 0.0)
-        )
+        total = final_pricing.total_jod if final_pricing else (decision.edited_total_jod or 0.0)
         deposit = (
             final_pricing.deposit_required_jod
             if final_pricing
             else (decision.edited_deposit_jod or 0.0)
         )
-        slot_str = (
-            decision.edited_slot_start
-            or (card.oven_slot.requested_slot_start if card.oven_slot else "")
+        slot_str = decision.edited_slot_start or (
+            card.oven_slot.requested_slot_start if card.oven_slot else ""
         )
         order_ref = card.existing_order_id or card.approval_id
         if lang == "en":
@@ -788,7 +807,9 @@ class System2Responder:
     ) -> str:
         """Short 1-2 sentence greeting on hello/hi/مرحبا (ZERO brochure dump), matching language."""
         lang = detect_reply_language(raw_customer_text, chat_history)
-        if is_greeting_only(raw_customer_text) or (is_first_turn and not audio_bytes and len(raw_customer_text.strip().split()) <= 3):
+        if is_greeting_only(raw_customer_text) or (
+            is_first_turn and not audio_bytes and len(raw_customer_text.strip().split()) <= 3
+        ):
             if lang == "en":
                 fallback_reply = (
                     "Welcome to Al-Jadoor Home Bakery! "
@@ -796,15 +817,16 @@ class System2Responder:
                 )
             else:
                 fallback_reply = (
-                    f"أهلاً بك في {self.settings.bakery_name_ar}! "
-                    "شو بتحب تطلب أو تستفسر عنه اليوم؟"
+                    f"أهلاً بك في {self.settings.bakery_name_ar}! شو بتحب تطلب أو تستفسر عنه اليوم؟"
                 )
             return self._generate_reply(
                 purpose="Short 1-2 sentence greeting welcoming the customer (NO menu brochure dump)",
                 raw_customer_text=raw_customer_text or ("hello" if lang == "en" else "مرحبا"),
                 verified_facts={
                     "reply_language": lang,
-                    "bakery_name": "Al-Jadoor Home Bakery" if lang == "en" else self.settings.bakery_name_ar,
+                    "bakery_name": "Al-Jadoor Home Bakery"
+                    if lang == "en"
+                    else self.settings.bakery_name_ar,
                     "rule": (
                         f"Reply STRICTLY in {'English' if lang == 'en' else 'warm Jordanian Arabic'} in 1-2 short sentences (under 30 words). "
                         "Welcome the user to Al-Jadoor Home Bakery and ask what they would like to order or inquire about. "
@@ -828,10 +850,17 @@ class System2Responder:
             raw_customer_text=raw_customer_text,
             verified_facts={
                 "reply_language": lang,
-                "bakery_name": "Al-Jadoor Home Bakery" if lang == "en" else self.settings.bakery_name_ar,
+                "bakery_name": "Al-Jadoor Home Bakery"
+                if lang == "en"
+                else self.settings.bakery_name_ar,
                 "current_amman_time": current_amman_time,
                 "stt_provider_used": stt_provider or "text_direct",
-                "menu_summary": menu_summary if any(k in raw_customer_text.lower() for k in ("menu", "قائمة", "شو عندكم", "الاسعار", "الأسعار")) else "",
+                "menu_summary": menu_summary
+                if any(
+                    k in raw_customer_text.lower()
+                    for k in ("menu", "قائمة", "شو عندكم", "الاسعار", "الأسعار")
+                )
+                else "",
                 "rule": (
                     f"Reply strictly in {'English' if lang == 'en' else 'warm concise Arabic'} (1-2 sentences). "
                     "Do NOT dump the full menu unless explicitly asked. Never confirm orders or invent prices."
@@ -920,7 +949,9 @@ class System2Responder:
                 for h in recent
             ]
             history_block = (
-                "<conversation_history>\n" + "\n".join(history_lines) + "\n</conversation_history>\n"
+                "<conversation_history>\n"
+                + "\n".join(history_lines)
+                + "\n</conversation_history>\n"
             )
 
         style_rule = (
@@ -1009,7 +1040,9 @@ class System2Responder:
                         "detail": str(exc)[:220],
                     }
                 )
-                logger.warning("Gemini responder model %s failed (%s); trying next.", model_name, exc)
+                logger.warning(
+                    "Gemini responder model %s failed (%s); trying next.", model_name, exc
+                )
                 continue
 
         if self.settings.strict_live_ai and not self.settings.local_fallback:

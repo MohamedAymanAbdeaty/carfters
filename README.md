@@ -228,7 +228,7 @@ python scripts/purge_runtime_data.py --all      # Reset synthetic SQLite & invoi
 ### Automated Tests, Security & Eval Gates
 
 ```bash
-python -m pytest -q                             # Full 124-test suite (Slot Gate, Customer Echo, Coarena/Cloudflare failover, E2E & runtime safety)
+python -m pytest -q                             # Full automated unit, integration, E2E & runtime safety suite
 python evals/run_persona_sim.py                 # Layer D 5-persona user simulator (35 binary checks via /api/console/message)
 python -m ruff check .                          # Static lint gate
 python scripts/secret_scan.py                   # Credential leak scanner
@@ -238,6 +238,8 @@ python evals/run_agent_eval.py --mode scripted  # 64-case unseen_v2 + F7 contain
 python scripts/check_consistency.py --mode scripted
 python scripts/artifact_manifest.py
 ```
+
+See [Evaluation & Release Gates](docs/EVALUATION.md) for metric definitions, thresholds, and synthetic-data coverage limitations. The 200-row routing benchmark currently contains 86 unique message texts; its score is not a production accuracy claim.
 
 ---
 

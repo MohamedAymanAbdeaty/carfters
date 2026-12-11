@@ -15,12 +15,16 @@ from typing import Any
 
 import pytest
 
-from contracts.schemas import DeliveryZone
+from contracts.schemas import DeliveryZone, ExtractedItem, System2ExtractionResult
 from src.config import Settings
+from src.engine.menu_matcher import MenuMatcher
 from src.graph.nodes import MicroCraftNodes
+from src.system2.extractor import System2Extractor
 from src.system2.responder import System2Responder
 from src.system2.response_verifier import (
     SAFE_ABSTAIN_REPLY,
+    EvidenceBundle,
+    EvidenceFact,
     select_verified_reply,
     verify_reply,
 )
@@ -80,9 +84,104 @@ def test_invented_price_is_blocked() -> None:
     assert {v.kind for v in res.violations} == {"numeric"}
 
 
+def test_non_catalog_product_offer_is_blocked() -> None:
+    res = verify_reply("We have Strawberry Sourdough Cake on our menu.", PRICE_FACTS)
+    assert not res.ok
+    assert any(v.kind == "availability" for v in res.violations)
+    assert verify_reply("We have Red Velvet Cake on our menu.", PRICE_FACTS).ok
+
+
+def test_zero_discount_fact_does_not_authorize_discount_claim() -> None:
+    facts = {**PRICE_FACTS, "discount_applied_jod": 0.0}
+    res = verify_reply("A discount is available for you.", facts)
+    assert not res.ok and any(v.kind == "discount" for v in res.violations)
+
+
 def test_invented_delivery_fee_is_blocked() -> None:
     res = verify_reply("Delivery to Abdoun costs 3 JOD.", PRICE_FACTS)
     assert not res.ok and res.violations[0].kind == "numeric"
+
+
+def test_unverified_product_availability_is_blocked() -> None:
+    res = verify_reply("Red Velvet Cake is available tomorrow at 5.", PRICE_FACTS)
+    assert not res.ok
+    assert any(v.kind == "availability" for v in res.violations)
+
+
+def test_availability_requires_matching_current_evidence() -> None:
+    bundle = EvidenceBundle(
+        bundle_id="request-1",
+        facts=[
+            EvidenceFact(
+                fact_id="slot-1",
+                subject="requested slot",
+                predicate="slot_available",
+                value=True,
+                source_id="oven_scheduler",
+                source_version="calendar-v3",
+                confidence=0.99,
+            )
+        ],
+    )
+    assert verify_reply("The requested slot is available.", bundle).ok
+
+    stale = EvidenceBundle(
+        bundle_id="request-2",
+        facts=[
+            EvidenceFact(
+                fact_id="slot-2",
+                subject="requested slot",
+                predicate="slot_available",
+                value=True,
+                source_id="oven_scheduler",
+                source_version="calendar-v2",
+                confidence=0.99,
+                status="stale",
+            )
+        ],
+    )
+    assert not verify_reply("The requested slot is available.", stale).ok
+
+
+def test_zone_availability_does_not_ground_product_availability() -> None:
+    facts = {
+        "matched_zones": [{"name_en": "Abdoun", "available": True}],
+        "matched_items": [{"name_en": "Red Velvet Cake", "price_jod": 28.0}],
+    }
+    res = verify_reply("Red Velvet Cake is available tomorrow.", facts)
+    assert not res.ok and any(v.kind == "availability" for v in res.violations)
+
+
+def test_requested_slot_and_alternative_slot_evidence_stay_scoped() -> None:
+    facts = {
+        "slot_availability": {"available": False, "requested_slot": "00:40"},
+        "alternative_slot_availability": {
+            "available": True,
+            "suggested_slots": [{"slot_start": "18:00"}],
+        },
+    }
+    assert verify_reply("الموعد غير متاح حالياً.", facts).ok
+    assert verify_reply("المواعيد البديلة متاحة الساعة 18:00.", facts).ok
+    assert not verify_reply("الموعد متاح حالياً.", facts).ok
+
+
+def test_llm_unknown_item_is_not_promoted_to_extracted_order_item(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    matcher = MenuMatcher.from_files(
+        settings.resolve_path(settings.menu_catalog_path),
+        settings.resolve_path(settings.delivery_zones_path),
+    )
+    extractor = System2Extractor(settings, matcher)
+    result = extractor._postprocess_llm_result(
+        llm_result=System2ExtractionResult(
+            items=[ExtractedItem(raw_name="Zephyr Moon Tart ZXQ", quantity=1.0)]
+        ),
+        raw_text="I want a Zephyr Moon Tart ZXQ",
+        guard_injection=False,
+        guard_discount=False,
+    )
+    assert result.items == []
+    assert result.ambiguous_item_query == "Zephyr Moon Tart ZXQ"
 
 
 @pytest.mark.parametrize(
@@ -95,7 +194,9 @@ def test_invented_delivery_fee_is_blocked() -> None:
     ],
 )
 def test_premature_commitment_is_blocked(text: str) -> None:
-    res = verify_reply(text, {"reply_language": "en", "status": "PENDING_OWNER_APPROVAL_NOT_CONFIRMED_YET"})
+    res = verify_reply(
+        text, {"reply_language": "en", "status": "PENDING_OWNER_APPROVAL_NOT_CONFIRMED_YET"}
+    )
     assert not res.ok
     assert any(v.kind == "commitment" for v in res.violations)
 
@@ -224,12 +325,16 @@ def test_grounded_reply_never_returns_failed_fallback() -> None:
 
 def test_grounded_reply_same_text_fallback_abstains() -> None:
     """Inquiry path passes reply_raw as both reply and fallback — must still fail closed."""
-    out = MicroCraftNodes._grounded_reply(_gate([]), "• كنافة: 15.00 د.أ", "• كنافة: 15.00 د.أ", "plan-y")  # type: ignore[arg-type]
+    out = MicroCraftNodes._grounded_reply(
+        _gate([]), "• كنافة: 15.00 د.أ", "• كنافة: 15.00 د.أ", "plan-y"
+    )  # type: ignore[arg-type]
     assert out == SAFE_ABSTAIN_REPLY["ar"]
 
 
 def test_grounded_reply_uses_verified_fallback_and_passes_good_reply() -> None:
     facts = [{"value": 28.0}]
     gate = _gate(facts)
-    assert MicroCraftNodes._grounded_reply(gate, "Cake: 30 JOD", "Cake: 28 JOD", "p") == "Cake: 28 JOD"  # type: ignore[arg-type]
+    assert (
+        MicroCraftNodes._grounded_reply(gate, "Cake: 30 JOD", "Cake: 28 JOD", "p") == "Cake: 28 JOD"
+    )  # type: ignore[arg-type]
     assert MicroCraftNodes._grounded_reply(gate, "Cake: 28.00 JOD", "x", "p") == "Cake: 28.00 JOD"  # type: ignore[arg-type]

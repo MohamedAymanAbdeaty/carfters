@@ -79,6 +79,7 @@ src/system2/__init__.py
 src/system2/extractor.py
 src/system2/guardrails.py
 src/system2/responder.py
+src/system2/response_verifier.py
 tests/test_adversarial_unseen.py
 tests/test_agent_runtime.py
 tests/test_api_e2e.py
@@ -96,6 +97,7 @@ tests/test_mcp_servers.py
 tests/test_order_flow_e2e.py
 tests/test_phase_d_robustness.py
 tests/test_proactive_scheduler.py
+tests/test_response_grounding.py
 tests/test_senses_stt.py
 tests/test_slot_gate_and_confirmation.py
 tests/test_system1_policy.py
