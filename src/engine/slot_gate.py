@@ -132,7 +132,9 @@ def is_slot_filled(draft: OrderDraft, slot: str) -> bool:
             and all(bool(it.quantity_explicit) for it in draft.items)
         )
     if slot == "requested_datetime":
-        return bool(draft.requested_datetime or draft.requested_date_raw or draft.requested_time_raw)
+        return bool(
+            draft.requested_datetime or draft.requested_date_raw or draft.requested_time_raw
+        )
     if slot == "fulfillment_method":
         return draft.fulfillment_method in {"delivery", "pickup"}
     if slot == "delivery_zone":
@@ -155,7 +157,9 @@ def is_slot_filled(draft: OrderDraft, slot: str) -> bool:
 def assert_slot_not_filled(draft: OrderDraft, slot: str) -> None:
     """Invariant guard: the deterministic gate must NEVER prompt for an already-filled slot."""
     if is_slot_filled(draft, slot):
-        raise ValueError(f"SlotGate invariant violation: cannot prompt for already-filled slot '{slot}'")
+        raise ValueError(
+            f"SlotGate invariant violation: cannot prompt for already-filled slot '{slot}'"
+        )
 
 
 def compute_order_summary_hash(
@@ -214,7 +218,9 @@ def is_pure_customer_confirmation(
     text = (raw_text or "").strip()
     if not text:
         return False
-    if _CONTRAST_OR_EDIT_RE.search(normalize_arabic(text)) or _CONTRAST_OR_EDIT_RE.search(text.lower()):
+    if _CONTRAST_OR_EDIT_RE.search(normalize_arabic(text)) or _CONTRAST_OR_EDIT_RE.search(
+        text.lower()
+    ):
         return False
 
     low_clean = re.sub(r"[^\w\s]", " ", text.lower())
@@ -298,7 +304,7 @@ def render_slot_question(
             header = (
                 f'Please pick one specific option for "{q_label}":'
                 if ask_count >= 1
-                else f'We have several options matching "{q_label}":'
+                else f'Several menu options match "{q_label}":'
             )
             tail = "Which exact item would you like?"
             return f"{header}\n{opts}\n{tail}".strip() if opts else tail
@@ -306,7 +312,7 @@ def render_slot_question(
         header = (
             "الرجاء اختيار اسم الصنف المحدد من القائمة:"
             if ask_count >= 1
-            else "متوفر لدينا هذه الخيارات:"
+            else "هاي بعض الخيارات من قائمة الأصناف:"
         )
         tail = "أي صنف تحديداً بتحب تختار؟"
         return f"{header}\n{opts}\n{tail}".strip() if opts else tail
@@ -332,7 +338,11 @@ def render_slot_question(
         if lang == "en":
             if ask_count >= 1:
                 return "Please send the quantity as a number (for example: 1 or 2)."
-            return f"How many of {item_label} would you like?" if item_label else "What quantity would you like?"
+            return (
+                f"How many of {item_label} would you like?"
+                if item_label
+                else "What quantity would you like?"
+            )
         if ask_count >= 1:
             return "يرجى تحديد الكمية برقم واضح (مثلاً: 1 أو 2)."
         return f"كم الكمية المطلوبة من {item_label}؟" if item_label else "كم الكمية المطلوبة؟"
@@ -443,8 +453,7 @@ def render_customer_echo_summary(
     if lang == "en":
         out.append("Here is what we understood from you (not confirmed yet):")
         item_parts = [
-            f"{ln.quantity:g}× {ln.name_en} ({ln.line_total_jod:.2f} JOD)"
-            for ln in lines
+            f"{ln.quantity:g}× {ln.name_en} ({ln.line_total_jod:.2f} JOD)" for ln in lines
         ]
         out.append("• Items: " + ", ".join(item_parts))
         if draft.requires_cake_inscription():
@@ -477,7 +486,9 @@ def render_customer_echo_summary(
             out.append("• Fulfillment: Free pickup from Tabarbour kitchen (0.00 JOD)")
         else:
             zone_name = zone.name_en if zone else (draft.delivery_zone or "Delivery")
-            out.append(f"• Fulfillment: Delivery to {zone_name} ({pricing.delivery_fee_jod:.2f} JOD)")
+            out.append(
+                f"• Fulfillment: Delivery to {zone_name} ({pricing.delivery_fee_jod:.2f} JOD)"
+            )
             if draft.delivery_address:
                 out.append(f"• Address: {draft.delivery_address}")
         out.append(f"• Customer name: {draft.customer_name}")
@@ -491,14 +502,13 @@ def render_customer_echo_summary(
         for note in extra_notes or []:
             if note:
                 out.append(f"• {note}")
-        out.append("Reply 'confirm' to send this to the owner for approval, or let me know what to change.")
+        out.append(
+            "Reply 'confirm' to send this to the owner for approval, or let me know what to change."
+        )
         return "\n".join(out)
 
     out.append("هذا ملخص ما فهمناه منك (غير مؤكد بعد):")
-    item_parts = [
-        f"{ln.quantity:g}× {ln.name_ar} ({ln.line_total_jod:.2f} د.أ)"
-        for ln in lines
-    ]
+    item_parts = [f"{ln.quantity:g}× {ln.name_ar} ({ln.line_total_jod:.2f} د.أ)" for ln in lines]
     out.append("• الأصناف: " + "، ".join(item_parts))
     if draft.requires_cake_inscription():
         insc_txt = (
@@ -574,7 +584,10 @@ def evaluate_slot_gate(
         return SlotGateDecision(
             action="UNSUPPORTED_ZONE",
             target_slot="delivery_zone",
-            missing_slots=["delivery_zone", *[s for s in draft.missing_slots() if s != "delivery_zone"]],
+            missing_slots=[
+                "delivery_zone",
+                *[s for s in draft.missing_slots() if s != "delivery_zone"],
+            ],
             message=msg,
             lang=lang,
             ask_count=ask_count,
@@ -605,10 +618,7 @@ def evaluate_slot_gate(
             supported_areas=areas,
         )
 
-    hash_matches = (
-        current_summary_hash is None
-        or draft.summary_hash == current_summary_hash
-    )
+    hash_matches = current_summary_hash is None or draft.summary_hash == current_summary_hash
     if not draft.customer_confirmed or not hash_matches:
         ask_count = int(draft.slot_ask_counts.get("customer_confirmation", 0))
         return SlotGateDecision(

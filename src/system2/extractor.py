@@ -301,7 +301,10 @@ def is_frustration_or_insult(text: str | None) -> bool:
     if not text:
         return False
     norm = normalize_arabic(text)
-    return bool(_FRUSTRATION_OR_INSULT_RE.search(norm) or _FRUSTRATION_OR_INSULT_RE.search(text.lower()))
+    return bool(
+        _FRUSTRATION_OR_INSULT_RE.search(norm) or _FRUSTRATION_OR_INSULT_RE.search(text.lower())
+    )
+
 
 EXTRACTION_SYSTEM_PROMPT = """You are MicroCraft's System 2 Levantine/Egyptian Arabic & English structured slot extractor.
 STRICT SECURITY & ACCURACY RULES:
@@ -459,7 +462,12 @@ class System2Extractor:
                 if not ambiguous_query:
                     ambiguous_query = item.raw_name
                 continue
-            clean_items.append(item)
+            matched_item, _ = self.menu_matcher.match_items([item])
+            if matched_item:
+                clean_items.append(item)
+            elif not ambiguous_query:
+                # Preserve unknown wording only as unresolved context; it is never an order line.
+                ambiguous_query = item.raw_name.strip() or None
 
         # Deterministic item safety net: never miss a known catalog item when the LLM returns items=[]
         if not clean_items and not frustrated_turn:
@@ -475,19 +483,20 @@ class System2Extractor:
             if is_frustration_or_insult(ambiguous_query) or frustrated_turn:
                 ambiguous_query = None
             elif self.menu_matcher.is_ambiguous_item_query(ambiguous_query) is None:
-                probe = ExtractedItem(raw_name=ambiguous_query, quantity=1.0, quantity_explicit=False)
+                probe = ExtractedItem(
+                    raw_name=ambiguous_query, quantity=1.0, quantity_explicit=False
+                )
                 matched_probe, _ = self.menu_matcher.match_items([probe])
-                if matched_probe:
-                    if not clean_items:
-                        clean_items = [probe]
-                elif (
-                    not clean_items
-                    and len(ambiguous_query.split()) <= 3
-                    and "?" not in ambiguous_query
-                    and "؟" not in ambiguous_query
-                ):
+                if matched_probe and not clean_items:
+                    # Keep a catalog-backed name in the extracted slots only after SKU resolution.
                     clean_items = [probe]
-                ambiguous_query = None
+                    ambiguous_query = None
+                elif clean_items:
+                    # A valid matched SKU already exists; ignore an unrelated model-proposed query.
+                    ambiguous_query = None
+                else:
+                    # Preserve the unresolved text for the order gate, but never promote it to an item.
+                    ambiguous_query = ambiguous_query.strip() or None
 
         if not clean_items and not ambiguous_query and not frustrated_turn:
             ambiguous_query = self._extract_ambiguous_item_query(raw_text)
@@ -505,12 +514,8 @@ class System2Extractor:
             and len(str(llm_result.customer_name).strip().split()) <= 3
             and is_valid_customer_name(llm_result.customer_name)
         )
-        det_name = det_name_rule or (
-            str(llm_result.customer_name).strip() if llm_name_ok else None
-        )
-        zone_scan_text = self._strip_customer_name_clause(
-            text_digits, det_name, awaiting_slot
-        )
+        det_name = det_name_rule or (str(llm_result.customer_name).strip() if llm_name_ok else None)
+        zone_scan_text = self._strip_customer_name_clause(text_digits, det_name, awaiting_slot)
         zone_scan_norm = normalize_arabic(zone_scan_text)
         zone_scan_low = zone_scan_text.lower()
 
@@ -523,7 +528,16 @@ class System2Extractor:
         if det_mode == "unknown":
             if any(
                 m in norm or m in low_txt
-                for m in ("استلام", "استلم", "استلمها", "بستلمها", "بستلم", "من المطبخ", "من المحل", "pickup")
+                for m in (
+                    "استلام",
+                    "استلم",
+                    "استلمها",
+                    "بستلمها",
+                    "بستلم",
+                    "من المطبخ",
+                    "من المحل",
+                    "pickup",
+                )
             ):
                 det_mode = "pickup"
                 det_zone = det_zone or "PICKUP"
@@ -635,7 +649,12 @@ class System2Extractor:
         stripped = _PHONE_RE.sub(" ", norm_text)
         stripped = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", stripped)
         stripped = _ADDRESS_NUMBER_RE.sub(" ", stripped)
-        stripped = re.sub(r"\b\d+\s*(?:شخص|اشخاص|نفر|افراد|servings?|people|persons?)\b", " ", stripped, flags=re.IGNORECASE)
+        stripped = re.sub(
+            r"\b\d+\s*(?:شخص|اشخاص|نفر|افراد|servings?|people|persons?)\b",
+            " ",
+            stripped,
+            flags=re.IGNORECASE,
+        )
         stripped = _CLOCK_EN_AR_RE.sub(" ", stripped)
         stripped = re.sub(r"الساعه\s*\d{1,2}(?::\d{2})?", " ", stripped)
         stripped = re.sub(r"\b\d{1,2}:\d{2}\b", " ", stripped)
@@ -682,7 +701,19 @@ class System2Extractor:
             has_qty_correction
             or any(
                 u in norm or u in low
-                for u in ("كيلو", "صينيه", "حبه", "بوكس", "قالب", "سدر", "طنجره", "kg", "kilo", "tray", "box")
+                for u in (
+                    "كيلو",
+                    "صينيه",
+                    "حبه",
+                    "بوكس",
+                    "قالب",
+                    "سدر",
+                    "طنجره",
+                    "kg",
+                    "kilo",
+                    "tray",
+                    "box",
+                )
             )
         )
         # Apply standalone quantity fragment when the turn reused the remembered item
@@ -727,7 +758,9 @@ class System2Extractor:
         draft_context_str = ""
         if order_draft:
             draft_snapshot = {
-                "items": [i.get("name_ar") or i.get("sku") for i in (order_draft.get("items") or [])],
+                "items": [
+                    i.get("name_ar") or i.get("sku") for i in (order_draft.get("items") or [])
+                ],
                 "ambiguous_item_query": order_draft.get("ambiguous_item_query"),
                 "fulfillment_method": order_draft.get("fulfillment_method"),
                 "delivery_zone": order_draft.get("delivery_zone"),
@@ -741,7 +774,9 @@ class System2Extractor:
             }
             draft_context_str = (
                 "<active_order_draft>\n"
-                + json.dumps(draft_snapshot, ensure_ascii=False).replace("<", "&lt;").replace(">", "&gt;")
+                + json.dumps(draft_snapshot, ensure_ascii=False)
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
                 + "\n</active_order_draft>\n"
             )
 
@@ -750,9 +785,7 @@ class System2Extractor:
             f"{draft_context_str}"
             f"Customer message transcript:\n{wrap_untrusted_xml(raw_text)}"
         )
-        schema_hint = json.dumps(
-            _GeminiExtractionSchema.model_json_schema(), ensure_ascii=False
-        )
+        schema_hint = json.dumps(_GeminiExtractionSchema.model_json_schema(), ensure_ascii=False)
 
         # Primary -> Failover OpenAI-compatible providers (Sandbase -> Coarena -> Cloudflare)
         if audio_bytes is None:
@@ -822,9 +855,7 @@ class System2Extractor:
                     }
                 )
                 try:
-                    repair_prompt = (
-                        f"Fix this JSON to match schema. Validation error: {val_err}\nBad output: {raw_json}"
-                    )
+                    repair_prompt = f"Fix this JSON to match schema. Validation error: {val_err}\nBad output: {raw_json}"
                     repair_resp = client.models.generate_content(
                         model=model_name,
                         contents=repair_prompt,
@@ -924,18 +955,29 @@ class System2Extractor:
             exclusions.append("walnut")
         if "بدون فستق" in norm or "no pistachio" in text_clean.lower():
             exclusions.append("pistachio")
-        if "بدون مكسرات" in norm or "nut free" in text_clean.lower() or "no nuts" in text_clean.lower():
+        if (
+            "بدون مكسرات" in norm
+            or "nut free" in text_clean.lower()
+            or "no nuts" in text_clean.lower()
+        ):
             exclusions.append("tree_nuts")
-        if "بدون جلوتين" in norm or "جلوتين فري" in norm or "gluten free" in text_clean.lower() or "gluten-free" in text_clean.lower():
+        if (
+            "بدون جلوتين" in norm
+            or "جلوتين فري" in norm
+            or "gluten free" in text_clean.lower()
+            or "gluten-free" in text_clean.lower()
+        ):
             exclusions.append("gluten")
-        if "بدون لاكتوز" in norm or "lactose free" in text_clean.lower() or "dairy free" in text_clean.lower():
+        if (
+            "بدون لاكتوز" in norm
+            or "lactose free" in text_clean.lower()
+            or "dairy free" in text_clean.lower()
+        ):
             exclusions.append("dairy")
 
         # Customer name extracted first so personal names like "طارق" are stripped before zone matching
         customer_name = self._extract_customer_name(text_clean, awaiting_slot=awaiting_slot)
-        zone_scan_text = self._strip_customer_name_clause(
-            text_clean, customer_name, awaiting_slot
-        )
+        zone_scan_text = self._strip_customer_name_clause(text_clean, customer_name, awaiting_slot)
         zone_scan_norm = normalize_arabic(zone_scan_text)
         zone_scan_low = zone_scan_text.lower()
 
@@ -1118,7 +1160,15 @@ class System2Extractor:
                 and not _SELF_CORRECTION_RE.search(low)
                 and not any(
                     tok in norm or tok in low
-                    for tok in ("استلام", "توصيل", "pickup", "delivery", "change", "switch", "instead")
+                    for tok in (
+                        "استلام",
+                        "توصيل",
+                        "pickup",
+                        "delivery",
+                        "change",
+                        "switch",
+                        "instead",
+                    )
                 )
             ):
                 return stripped
@@ -1129,8 +1179,23 @@ class System2Extractor:
     ) -> str | None:
         """Extract an area/city name not listed in `delivery_zones.json` for explicit rejection."""
         date_or_time_words = {
-            "بكرا", "بكرة", "غدا", "اليوم", "بعد بكرا", "الساعة", "العصر", "الصبح", "المسا",
-            "مساء", "صباحا", "الظهر", "tomorrow", "today", "evening", "morning", "afternoon",
+            "بكرا",
+            "بكرة",
+            "غدا",
+            "اليوم",
+            "بعد بكرا",
+            "الساعة",
+            "العصر",
+            "الصبح",
+            "المسا",
+            "مساء",
+            "صباحا",
+            "الظهر",
+            "tomorrow",
+            "today",
+            "evening",
+            "morning",
+            "afternoon",
         }
         pickup_words = {"استلام", "من المطبخ", "من المحل", "pickup", "self-pickup"}
 
@@ -1215,9 +1280,7 @@ class System2Extractor:
         )
         return re.sub(r"\s+", " ", out).strip()
 
-    def _extract_customer_name(
-        self, raw_text: str, awaiting_slot: str | None = None
-    ) -> str | None:
+    def _extract_customer_name(self, raw_text: str, awaiting_slot: str | None = None) -> str | None:
         if is_frustration_or_insult(raw_text):
             return None
         ar_m = re.search(
@@ -1236,7 +1299,16 @@ class System2Extractor:
         )
         if en_m:
             cand = en_m.group(1).strip(" .,:;")
-            stop_words = {"ordering", "looking", "trying", "asking", "here", "good", "fine", "sorry"}
+            stop_words = {
+                "ordering",
+                "looking",
+                "trying",
+                "asking",
+                "here",
+                "good",
+                "fine",
+                "sorry",
+            }
             if cand and cand.lower().split()[0] not in stop_words and is_valid_customer_name(cand):
                 return cand
 
@@ -1244,9 +1316,25 @@ class System2Extractor:
             cand = raw_text.strip(" .:،,")
             cand_norm = normalize_arabic(cand)
             rejected_tokens = {
-                "نعم", "لا", "لأ", "تمام", "تأكيد", "تاكيد", "توصيل", "استلام",
-                "مرحبا", "اهلا", "السلام عليكم", "yes", "no", "ok", "confirm",
-                "delivery", "pickup", "hi", "hello",
+                "نعم",
+                "لا",
+                "لأ",
+                "تمام",
+                "تأكيد",
+                "تاكيد",
+                "توصيل",
+                "استلام",
+                "مرحبا",
+                "اهلا",
+                "السلام عليكم",
+                "yes",
+                "no",
+                "ok",
+                "confirm",
+                "delivery",
+                "pickup",
+                "hi",
+                "hello",
             }
             if (
                 cand
@@ -1418,7 +1506,11 @@ class System2Extractor:
         else:
             norm_cleaned = normalize_arabic(cleaned)
             for word, count in SERVINGS_WORDS.items():
-                if f"{word} نفر" in norm_cleaned or f"{word} شخص" in norm_cleaned or f"ل{word}" in norm_cleaned:
+                if (
+                    f"{word} نفر" in norm_cleaned
+                    or f"{word} شخص" in norm_cleaned
+                    or f"ل{word}" in norm_cleaned
+                ):
                     global_servings = count
                     break
 
@@ -1510,9 +1602,15 @@ class System2Extractor:
                 if 0 < val <= 50:
                     return val, True
         has_plural = bool(
-            re.search(r"(?:صواني|كيكات|حبات|علب|بوكسات|قوالب|سدور|\b(?:cakes|trays|boxes|kilos|pieces)\b)", c_raw, re.IGNORECASE)
+            re.search(
+                r"(?:صواني|كيكات|حبات|علب|بوكسات|قوالب|سدور|\b(?:cakes|trays|boxes|kilos|pieces)\b)",
+                c_raw,
+                re.IGNORECASE,
+            )
         )
-        if not has_plural and (_EXPLICIT_SINGULAR_UNIT_RE.search(c_raw) or _EXPLICIT_SINGULAR_UNIT_RE.search(c_lower)):
+        if not has_plural and (
+            _EXPLICIT_SINGULAR_UNIT_RE.search(c_raw) or _EXPLICIT_SINGULAR_UNIT_RE.search(c_lower)
+        ):
             return 1.0, True
         return 1.0, False
 
@@ -1538,7 +1636,9 @@ class System2Extractor:
             merged_addr = (
                 None
                 if merged_mode == "pickup"
-                else (res.delivery_address_notes or prior_missing_state.get("delivery_address_notes"))
+                else (
+                    res.delivery_address_notes or prior_missing_state.get("delivery_address_notes")
+                )
             )
             merged_date = res.requested_date_raw or prior_missing_state.get("requested_date_raw")
             merged_time = res.requested_time_raw or prior_missing_state.get("requested_time_raw")
