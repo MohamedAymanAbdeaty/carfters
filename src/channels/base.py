@@ -16,7 +16,7 @@ from contracts.mcp_contracts import (
 from contracts.schemas import InboundMessage, OwnerApprovalCard, OwnerDecision
 from src.channels.cards import render_finalized_card_html
 from src.channels.privacy import PseudonymService
-from src.observability.tracing import redact_secrets
+from src.observability.tracing import redact_secrets, trace_inbound, traced_span
 
 if TYPE_CHECKING:
     from src.graph.workflow import MicroCraftWorkflowEngine
@@ -48,6 +48,31 @@ async def resume_hitl_decision(
     Returns (claimed_and_executed, payload_dict). Serialized per thread inside the process;
     cross-process double taps remain guarded by the SQLite CAS in `try_claim_hitl_decision`.
     """
+    async with traced_span(
+        "hitl_resume",
+        tracer_name="microcraft.hitl",
+        attributes={"action": decision.action},
+    ) as span:
+        claimed, result = await _resume_hitl_decision(
+            engine,
+            identifier,
+            decision,
+            is_approval_id=is_approval_id,
+        )
+        span.set_attribute("claimed", claimed)
+        outcome = result.get("status")
+        if isinstance(outcome, str):
+            span.set_attribute("outcome", redact_secrets(outcome))
+        return claimed, result
+
+
+async def _resume_hitl_decision(
+    engine: MicroCraftWorkflowEngine,
+    identifier: str,
+    decision: OwnerDecision,
+    *,
+    is_approval_id: bool = False,
+) -> tuple[bool, dict[str, Any]]:
     ledger = engine.nodes.ledger
     rec = (
         ledger.get_dispatch_by_approval_id(identifier)
@@ -289,6 +314,19 @@ async def handle_inbound(
     registry: Any = None,
 ) -> dict[str, Any]:
     """Unified inbound message entrypoint across Telegram, WhatsApp, Console, and CLI."""
+    return await trace_inbound(
+        channel=message.channel,
+        message_kind=message.kind,
+        operation=lambda: _handle_inbound(message, engine, registry=registry),
+    )
+
+
+async def _handle_inbound(
+    message: InboundMessage,
+    engine: MicroCraftWorkflowEngine,
+    *,
+    registry: Any = None,
+) -> dict[str, Any]:
     settings = engine.settings
     ledger = engine.nodes.ledger
     privacy = PseudonymService(ledger, settings)

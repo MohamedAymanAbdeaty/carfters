@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +18,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_env: str = Field(default="development")
@@ -140,9 +141,13 @@ class Settings(BaseSettings):
     # Observability
     otel_service_name: str = Field(default="microcraft-agent")
     otel_exporter_otlp_endpoint: str = Field(default="")
+    langfuse_enabled: bool = Field(default=False)
     langfuse_public_key: str = Field(default="")
     langfuse_secret_key: str = Field(default="")
-    langfuse_host: str = Field(default="https://cloud.langfuse.com")
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_BASE_URL", "LANGFUSE_HOST"),
+    )
 
     def resolve_path(self, raw_path: str) -> Path:
         """Resolve a relative configuration path against PROJECT_ROOT."""

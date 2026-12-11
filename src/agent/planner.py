@@ -40,6 +40,7 @@ from src.llm.providers import (
     SandbaseLLM,
     extract_first_balanced_json,
 )
+from src.observability.tracing import record_generation_usage, traced_generation
 from src.system2.extractor import System2Extractor
 from src.system2.guardrails import inspect_untrusted_text
 
@@ -749,25 +750,31 @@ class GeminiPlanner:
                         if not validation_feedback
                         else f"{prompt}\n\n<block role=\"system_policy\" source=\"plan_validator\">Fix the plan validation error and regenerate valid JSON: {validation_feedback}</block>"
                     )
-                    resp = await asyncio.wait_for(
-                        client.aio.models.generate_content(
-                            model=model_name,
-                            contents=full_prompt,
-                            config=types.GenerateContentConfig(
-                                temperature=STRUCTURED_TEMPERATURE,
-                                seed=42,
-                                response_mime_type="application/json",
-                                response_schema=_GeminiPlanDTO,
+                    with traced_generation("create-plan", model=model_name) as generation:
+                        resp = await asyncio.wait_for(
+                            client.aio.models.generate_content(
+                                model=model_name,
+                                contents=full_prompt,
+                                config=types.GenerateContentConfig(
+                                    temperature=STRUCTURED_TEMPERATURE,
+                                    seed=42,
+                                    response_mime_type="application/json",
+                                    response_schema=_GeminiPlanDTO,
+                                ),
                             ),
-                        ),
-                        timeout=max(0.05, watchdog.remaining_sec()),
-                    )
-                    usage = getattr(resp, "usage_metadata", None)
-                    if usage:
-                        watchdog.record_tokens(
-                            int(getattr(usage, "prompt_token_count", 0) or 0),
-                            int(getattr(usage, "candidates_token_count", 0) or 0),
+                            timeout=max(0.05, watchdog.remaining_sec()),
                         )
+                        usage = getattr(resp, "usage_metadata", None)
+                        if usage:
+                            input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+                            output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+                            record_generation_usage(
+                                generation,
+                                input_tokens=input_tokens,
+                                output_tokens=output_tokens,
+                            )
+                    if usage:
+                        watchdog.record_tokens(input_tokens, output_tokens)
                     cleaned = extract_first_balanced_json((resp.text or "").strip())
                     dto = _GeminiPlanDTO.model_validate_json(cleaned)
                     plan = self._to_agent_plan(dto, plan_id=plan_id, model_name=model_name)

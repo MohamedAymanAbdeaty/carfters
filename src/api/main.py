@@ -34,7 +34,12 @@ from src.channels.whatsapp import WhatsAppAdapter, wa_audio_filename
 from src.config import PROJECT_ROOT, Settings, get_active_settings, set_active_settings
 from src.graph.workflow import MicroCraftWorkflowEngine
 from src.mcp_servers.telegram_server import TelegramBackend, set_telegram_transport
-from src.observability.tracing import configure_observability, get_tracer, redact_secrets
+from src.observability.tracing import (
+    configure_observability,
+    flush_observability,
+    get_tracer,
+    redact_secrets,
+)
 from src.scheduler import ProactiveScheduler
 
 logger = logging.getLogger(__name__)
@@ -115,6 +120,7 @@ def create_app(
             await scheduler.stop()
             await poller.stop()
             await engine.shutdown()
+            flush_observability()
 
     application = FastAPI(
         title="MicroCraft (من الفويس إلى الطلبية)",
@@ -219,8 +225,12 @@ def create_app(
         thread_id = payload.thread_id or f"console-{uuid.uuid4().hex[:10]}"
         is_owner = payload.customer_phone == settings.owner_whatsapp_number
 
-        with tracer.start_as_current_span("console_message") as span:
-            span.set_attribute("thread_id", thread_id)
+        with tracer.start_as_current_span(
+            "console_message",
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            span.set_attribute("channel", "console")
             if payload.sample_audio_name:
                 safe_name = Path(payload.sample_audio_name).name
                 audio_path = PROJECT_ROOT / "samples" / safe_name
@@ -295,8 +305,12 @@ def create_app(
     @application.post("/api/hitl/resume")
     async def hitl_resume(payload: HitlResumeRequest, request: Request) -> dict[str, Any]:
         eng = _engine(request)
-        with tracer.start_as_current_span("hitl_resume") as span:
-            span.set_attribute("thread_id", payload.thread_id)
+        with tracer.start_as_current_span(
+            "hitl_resume",
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            span.set_attribute("channel", "console")
             span.set_attribute("action", payload.decision.action)
             claimed, result = await resume_hitl_decision(
                 eng, payload.thread_id, payload.decision, is_approval_id=False

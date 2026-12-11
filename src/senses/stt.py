@@ -11,6 +11,7 @@ import httpx
 
 from contracts.schemas import STTResult
 from src.config import Settings
+from src.observability.tracing import record_generation_usage, traced_generation
 from src.senses.audio_utils import detect_audio_mime_type, validate_audio_bytes
 
 logger = logging.getLogger(__name__)
@@ -138,7 +139,10 @@ class DialectSTTService:
         duration_sec: float,
     ) -> STTResult | None:
         try:
-            with httpx.Client(timeout=20.0) as client:
+            with traced_generation(
+                "transcribe-audio",
+                model=f"elevenlabs:{self.settings.elevenlabs_scribe_model}",
+            ), httpx.Client(timeout=20.0) as client:
                 files = {"file": (filename, io.BytesIO(audio_bytes), "application/octet-stream")}
                 data: dict[str, Any] = {
                     "model_id": self.settings.elevenlabs_scribe_model,
@@ -196,10 +200,21 @@ class DialectSTTService:
         models_to_try = self.settings.gemini_model_chain
         for model_name in models_to_try:
             try:
-                resp = client.models.generate_content(
-                    model=model_name,
-                    contents=[prompt, types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)],
-                )
+                with traced_generation("transcribe-audio", model=f"gemini:{model_name}") as generation:
+                    resp = client.models.generate_content(
+                        model=model_name,
+                        contents=[
+                            prompt,
+                            types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                        ],
+                    )
+                    usage = getattr(resp, "usage_metadata", None)
+                    if usage:
+                        record_generation_usage(
+                            generation,
+                            input_tokens=getattr(usage, "prompt_token_count", None),
+                            output_tokens=getattr(usage, "candidates_token_count", None),
+                        )
                 text = (resp.text or "").strip()
                 if text in {'""', "''", "[silence]", "[no speech]", "لا يوجد كلام"}:
                     text = ""
@@ -225,12 +240,16 @@ class DialectSTTService:
         duration_sec: float,
     ) -> STTResult | None:
         try:
-            with httpx.Client(timeout=20.0) as client:
+            with traced_generation(
+                "transcribe-audio",
+                model=f"openai:{self.settings.openai_stt_model}",
+            ), httpx.Client(timeout=20.0) as client:
                 files = {"file": (filename, io.BytesIO(audio_bytes), "application/octet-stream")}
                 data = {
                     "model": self.settings.openai_stt_model,
                     "language": "ar",
-                    "prompt": "لهجة أردنية لطلبات مخبز وحلويات: " + "، ".join(JORDANIAN_BAKERY_KEYTERMS),
+                    "prompt": "لهجة أردنية لطلبات مخبز وحلويات: "
+                    + "، ".join(JORDANIAN_BAKERY_KEYTERMS),
                 }
                 resp = client.post(
                     "https://api.openai.com/v1/audio/transcriptions",
@@ -265,15 +284,19 @@ class DialectSTTService:
         except ImportError:
             return None
         try:
-            model = WhisperModel(self.settings.whisper_model_size, device="cpu")
-            segments, info = model.transcribe(
-                io.BytesIO(audio_bytes),
-                language="ar",
-                initial_prompt="، ".join(JORDANIAN_BAKERY_KEYTERMS),
-            )
-            seg_list = list(segments)
-            text = " ".join(seg.text.strip() for seg in seg_list).strip()
-            avg_prob = float(getattr(info, "language_probability", 0.80))
+            with traced_generation(
+                "transcribe-audio",
+                model=f"faster-whisper:{self.settings.whisper_model_size}",
+            ):
+                model = WhisperModel(self.settings.whisper_model_size, device="cpu")
+                segments, info = model.transcribe(
+                    io.BytesIO(audio_bytes),
+                    language="ar",
+                    initial_prompt="، ".join(JORDANIAN_BAKERY_KEYTERMS),
+                )
+                seg_list = list(segments)
+                text = " ".join(seg.text.strip() for seg in seg_list).strip()
+                avg_prob = float(getattr(info, "language_probability", 0.80))
             return self._apply_confidence_gate(
                 STTResult(
                     transcript=text,
