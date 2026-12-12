@@ -19,6 +19,7 @@ from contracts.schemas import (
     OvenSlotCheckResult,
     PricingBreakdown,
 )
+from src.engine.display import format_slot_display
 from src.engine.menu_matcher import normalize_arabic
 
 SlotGateAction = Literal[
@@ -265,10 +266,12 @@ def render_unsupported_zone_message(
     if ask_count >= 1:
         return (
             f"للتذكير، التوصيل إلى {raw_zone} غير متوفر حالياً. "
-            f"اختر من المناطق المتاحة ({areas_str})، أو اكتب «استلام» للاستلام المجاني من طبربور."
+            f"مناطق التوصيل المتاحة: {areas_str}. "
+            "أو اكتب «استلام» للاستلام المجاني من طبربور."
         )
     return (
-        f"نعتذر، التوصيل إلى {raw_zone} غير متوفر حالياً. التوصيل متاح فقط للمناطق التالية: {areas_str}. "
+        f"نعتذر، التوصيل إلى {raw_zone} غير متوفر حالياً. "
+        f"مناطق التوصيل عندنا: {areas_str}. "
         "أي منطقة بتناسبك، أو بتحب الاستلام المجاني من المطبخ في طبربور؟"
     )
 
@@ -300,22 +303,22 @@ def render_slot_question(
             ]
         q_label = (draft.ambiguous_item_query if draft else None) or ""
         if lang == "en":
-            opts = "\n".join(f"• {name}: {price:.2f} JOD" for name, price in cands)
+            opts = "\n".join(f"• {name} — {price:.2f} JOD" for name, price in cands)
             header = (
-                f'Please pick one specific option for "{q_label}":'
+                f"Please pick one specific option for \"{q_label}\":"
                 if ask_count >= 1
-                else f'Several menu options match "{q_label}":'
+                else f"Several menu options match \"{q_label}\":"
             )
             tail = "Which exact item would you like?"
-            return f"{header}\n{opts}\n{tail}".strip() if opts else tail
-        opts = "\n".join(f"• {name}: {price:.2f} د.أ" for name, price in cands)
+            return f"{header}\n\n{opts}\n\n{tail}".strip() if opts else tail
+        opts = "\n".join(f"• {name} — {price:.2f} د.أ" for name, price in cands)
         header = (
             "الرجاء اختيار اسم الصنف المحدد من القائمة:"
             if ask_count >= 1
-            else "هاي بعض الخيارات من قائمة الأصناف:"
+            else "في أكتر من خيار مطابق:"
         )
         tail = "أي صنف تحديداً بتحب تختار؟"
-        return f"{header}\n{opts}\n{tail}".strip() if opts else tail
+        return f"{header}\n\n{opts}\n\n{tail}".strip() if opts else tail
 
     if slot == "item":
         if lang == "en":
@@ -449,113 +452,108 @@ def render_customer_echo_summary(
     extra_notes: list[str] | None = None,
 ) -> str:
     """Render the deterministic 'here is what we understood from you' confirmation summary."""
-    out: list[str] = []
+    raw_dt = " ".join(x for x in (draft.requested_date_raw, draft.requested_time_raw) if x).strip()
+    fallback_slot = (
+        oven_slot.requested_slot_start if oven_slot else str(draft.requested_datetime or "")
+    )
+
     if lang == "en":
-        out.append("Here is what we understood from you (not confirmed yet):")
-        item_parts = [
-            f"{ln.quantity:g}× {ln.name_en} ({ln.line_total_jod:.2f} JOD)" for ln in lines
-        ]
-        out.append("• Items: " + ", ".join(item_parts))
+        blocks: list[str] = ["Here is your order summary:"]
+        item_lines = [f"{ln.quantity:g} × {ln.name_en} — {ln.line_total_jod:.2f} JOD" for ln in lines]
         if draft.requires_cake_inscription():
             insc_txt = (
                 "No writing"
                 if (draft.cake_inscription or "").strip() == CAKE_INSCRIPTION_NONE
                 else str(draft.cake_inscription or "")
             )
-            out.append(f"• Cake writing: {insc_txt}")
-        dt_txt = (
-            oven_slot.requested_slot_start[:16].replace("T", " ")
-            if oven_slot
-            else (
-                " ".join(x for x in (draft.requested_date_raw, draft.requested_time_raw) if x)
-                or str(draft.requested_datetime or "")
-            )
-        )
-        out.append(f"• Requested time: {dt_txt}")
+            item_lines.append(f"Cake writing: {insc_txt}")
+        blocks.append("\n".join(item_lines))
+
+        dt_txt = raw_dt or format_slot_display(fallback_slot, lang="en")
+        timing = f"Time: {dt_txt}"
         if oven_slot and not oven_slot.available:
+            timing = f"Requested time: {format_slot_display(fallback_slot, lang='en')} — needs more preparation time"
             alts = [
-                s.get("slot_start", "")[:16].replace("T", " ")
+                format_slot_display(str(s.get("slot_start") or ""), lang="en")
                 for s in oven_slot.suggested_slots[:3]
                 if s.get("slot_start")
             ]
-            alt_msg = f" Available alternatives: {', '.join(alts)}." if alts else ""
-            out.append(
-                f"• Note on timing: Requested slot needs {int(oven_slot.min_lead_hours_required)}h prep/capacity.{alt_msg}"
-            )
+            if alts:
+                timing += "\nAlternative times:\n" + "\n".join(alts)
+        blocks.append(timing)
+
         if draft.fulfillment_method == "pickup":
-            out.append("• Fulfillment: Free pickup from Tabarbour kitchen (0.00 JOD)")
+            fulfillment = "Pickup from the Tabarbour kitchen"
         else:
             zone_name = zone.name_en if zone else (draft.delivery_zone or "Delivery")
-            out.append(
-                f"• Fulfillment: Delivery to {zone_name} ({pricing.delivery_fee_jod:.2f} JOD)"
-            )
+            fulfillment = f"Delivery to {zone_name} — {pricing.delivery_fee_jod:.2f} JOD"
             if draft.delivery_address:
-                out.append(f"• Address: {draft.delivery_address}")
-        out.append(f"• Customer name: {draft.customer_name}")
-        out.append(
-            f"• Pricing: Subtotal {pricing.subtotal_jod:.2f} JOD | "
-            f"Delivery {pricing.delivery_fee_jod:.2f} JOD | "
-            f"Total {pricing.total_jod:.2f} JOD"
-        )
+                fulfillment += f"\nAddress: {draft.delivery_address}"
+        blocks.append(fulfillment)
+
+        if draft.customer_name:
+            blocks.append(f"Name: {draft.customer_name}")
+        total_block = f"Total: {pricing.total_jod:.2f} JOD"
         if pricing.deposit_required_jod > 0:
-            out.append(f"• Deposit upon owner approval: {pricing.deposit_required_jod:.2f} JOD")
+            total_block += f"\nDeposit on approval: {pricing.deposit_required_jod:.2f} JOD"
+        blocks.append(total_block)
+
         for note in extra_notes or []:
             if note:
-                out.append(f"• {note}")
-        out.append(
-            "Reply 'confirm' to send this to the owner for approval, or let me know what to change."
+                blocks.append(note)
+        blocks.append(
+            "If everything looks right, reply \"confirm\" and I'll send it to the owner."
         )
-        return "\n".join(out)
+        return "\n\n".join(blocks)
 
-    out.append("هذا ملخص ما فهمناه منك (غير مؤكد بعد):")
-    item_parts = [f"{ln.quantity:g}× {ln.name_ar} ({ln.line_total_jod:.2f} د.أ)" for ln in lines]
-    out.append("• الأصناف: " + "، ".join(item_parts))
+    blocks = ["هذا ملخص طلبك:"]
+    item_lines = [f"{ln.quantity:g} × {ln.name_ar} — {ln.line_total_jod:.2f} د.أ" for ln in lines]
     if draft.requires_cake_inscription():
         insc_txt = (
             "بدون كتابة"
             if (draft.cake_inscription or "").strip() == CAKE_INSCRIPTION_NONE
             else str(draft.cake_inscription or "")
         )
-        out.append(f"• الكتابة على الكيكة: {insc_txt}")
-    dt_txt = (
-        oven_slot.requested_slot_start[:16].replace("T", " ")
-        if oven_slot
-        else (
-            " ".join(x for x in (draft.requested_date_raw, draft.requested_time_raw) if x)
-            or str(draft.requested_datetime or "")
-        )
-    )
-    out.append(f"• الموعد المطلوب: {dt_txt}")
+        item_lines.append(f"الكتابة على الكيكة: {insc_txt}")
+    blocks.append("\n".join(item_lines))
+
+    dt_txt = format_slot_display(fallback_slot, lang="ar") if fallback_slot else raw_dt
+    timing = f"الموعد: {dt_txt}"
     if oven_slot and not oven_slot.available:
+        timing = (
+            f"الموعد المطلوب: {format_slot_display(fallback_slot, lang='ar')} "
+            "— بحاجة لوقت تحضير أطول"
+        )
         alts = [
-            s.get("slot_start", "")[:16].replace("T", " ")
+            format_slot_display(str(s.get("slot_start") or ""), lang="ar")
             for s in oven_slot.suggested_slots[:3]
             if s.get("slot_start")
         ]
-        alt_msg = f" المواعيد البديلة المتاحة: {'، '.join(alts)}." if alts else ""
-        out.append(
-            f"• ملاحظة الموعد: يتطلب التحضير/السعة {int(oven_slot.min_lead_hours_required)} ساعة.{alt_msg}"
-        )
+        if alts:
+            timing += "\nالمواعيد البديلة المتاحة:\n" + "\n".join(alts)
+    blocks.append(timing)
+
     if draft.fulfillment_method == "pickup":
-        out.append("• التسليم: استلام مجاني من المطبخ في طبربور (0.00 د.أ)")
+        fulfillment = "الاستلام من المطبخ في طبربور"
     else:
         zone_name = zone.name_ar if zone else (draft.delivery_zone or "توصيل")
-        out.append(f"• التسليم: توصيل إلى {zone_name} ({pricing.delivery_fee_jod:.2f} د.أ)")
+        fulfillment = f"التوصيل إلى {zone_name} — {pricing.delivery_fee_jod:.2f} د.أ"
         if draft.delivery_address:
-            out.append(f"• العنوان: {draft.delivery_address}")
-    out.append(f"• الاسم: {draft.customer_name}")
-    out.append(
-        f"• التسعير: المجموع الفرعي {pricing.subtotal_jod:.2f} د.أ | "
-        f"التوصيل {pricing.delivery_fee_jod:.2f} د.أ | "
-        f"الإجمالي {pricing.total_jod:.2f} د.أ"
-    )
+            fulfillment += f"\nالعنوان: {draft.delivery_address}"
+    blocks.append(fulfillment)
+
+    if draft.customer_name:
+        blocks.append(f"الاسم: {draft.customer_name}")
+    total_block = f"المجموع: {pricing.total_jod:.2f} د.أ"
     if pricing.deposit_required_jod > 0:
-        out.append(f"• العربون المطلوب عند الاعتماد: {pricing.deposit_required_jod:.2f} د.أ")
+        total_block += f"\nالعربون عند الموافقة: {pricing.deposit_required_jod:.2f} د.أ"
+    blocks.append(total_block)
+
     for note in extra_notes or []:
         if note:
-            out.append(f"• {note}")
-    out.append("هل التفاصيل صحيحة؟ رد بـ «تأكيد» لإرسال الطلب للمالك، أو أخبرنا شو بتحب تعدّل.")
-    return "\n".join(out)
+            blocks.append(note)
+    blocks.append("إذا كل شي صحيح، اكتب «تأكيد» وبرفع طلبك للمالك.")
+    return "\n\n".join(blocks)
 
 
 def evaluate_slot_gate(

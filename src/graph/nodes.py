@@ -72,6 +72,7 @@ from src.channels.cards import (
 )
 from src.channels.privacy import PseudonymService
 from src.config import Settings
+from src.engine.display import display_order_ref
 from src.engine.inventory import InventoryEngine
 from src.engine.menu_matcher import MenuMatcher, normalize_arabic
 from src.engine.money import quantize_jod, to_decimal
@@ -744,35 +745,48 @@ class MicroCraftNodes:
                 None,
             )
             last_order = await self.gateway.read_customer_last_order(state["customer_phone"])
+            status_labels = {
+                "confirmed": ("confirmed", "مؤكد"),
+                "pending_owner": ("pending owner approval", "بانتظار موافقة المالك"),
+                "rejected": ("rejected", "مرفوض"),
+                "cancelled": ("cancelled", "ملغي"),
+                "completed": ("completed", "منفذ"),
+            }
             if pending:
                 card = pending.get("card") or {}
                 aid = card.get("approval_id") or pending.get("approval_id") or ""
+                order_ref = display_order_ref(str(aid))
                 reply = (
-                    f"Your order ({aid}) is still pending bakery owner approval."
+                    f"Order {order_ref} is still waiting for the bakery owner's approval."
                     if lang == "en"
-                    else f"طلبك ({aid}) ما زال بانتظار موافقة مالك المخبز."
+                    else f"طلبك {order_ref} لسا بانتظار موافقة المالك."
                 )
             elif last_decision_rec and last_decision_rec.event_type == "owner_rejected":
                 aid = str(last_decision_rec.payload.get("approval_id") or "")
+                order_ref = display_order_ref(aid)
                 reason = str(last_decision_rec.payload.get("reason") or "")
                 if lang == "en":
-                    reply = f"Your last order ({aid}) was not confirmed by the owner" + (
-                        f" ({reason}). Would you like to place a new order?"
-                        if reason
-                        else ". Would you like to place a new order?"
+                    reply = f"Order {order_ref} was not approved by the owner." + (
+                        f"\n\nReason: {reason}\n\nWould you like to place a new order?" if reason
+                        else " Would you like to place a new order?"
                     )
                 else:
-                    reply = f"آخر طلب لك ({aid}) لم يتم اعتماده من المالك" + (
-                        f" ({reason}). بتحب نجهز طلب جديد؟" if reason else ". بتحب نجهز طلب جديد؟"
+                    reply = f"طلبك {order_ref} ما تم اعتماده من المالك." + (
+                        f"\n\nالسبب: {reason}\n\nبتحب نجهز طلب جديد؟" if reason
+                        else " بتحب نجهز طلب جديد؟"
                     )
             elif last_order:
                 oid = str(last_order.get("order_id") or "")
+                order_ref = display_order_ref(oid)
                 status_val = str(last_order.get("status") or "confirmed")
+                en_label, ar_label = status_labels.get(
+                    status_val, (status_val, status_val)
+                )
                 total_val = float(last_order.get("total_jod") or 0.0)
                 reply = (
-                    f"Your latest order ({oid}) is {status_val} (Total: {total_val:.2f} JOD)."
+                    f"Your latest order: {order_ref}\n\nStatus: {en_label}\nTotal: {total_val:.2f} JOD"
                     if lang == "en"
-                    else f"آخر طلب لك ({oid}) حالته: {status_val} (الإجمالي: {total_val:.2f} د.أ)."
+                    else f"آخر طلب لك: {order_ref}\n\nالحالة: {ar_label}\nالمجموع: {total_val:.2f} د.أ"
                 )
             else:
                 reply = (
@@ -879,24 +893,24 @@ class MicroCraftNodes:
                 )
                 lang = detect_reply_language(text, state.get("chat_history"))
                 if lang == "en":
-                    parts = [f"• {i.name_en}: {i.price_jod:.2f} JOD" for i in matched_items]
+                    parts = [f"{i.name_en} — {i.price_jod:.2f} JOD" for i in matched_items]
                     parts.extend(
-                        [f"• Delivery to {z.name_en}: {z.fee_jod:.2f} JOD" for z in matched_zones]
+                        [f"Delivery to {z.name_en} — {z.fee_jod:.2f} JOD" for z in matched_zones]
                     )
                     reply = (
-                        "\n".join(parts)
+                        "\n\n".join(parts)
                         if parts
-                        else "How can I help with our menu or delivery zones?"
+                        else "Tell me which item or delivery area you'd like me to check."
                     )
                 else:
-                    parts = [f"• {i.name_ar}: {i.price_jod:.2f} د.أ" for i in matched_items]
+                    parts = [f"{i.name_ar} — {i.price_jod:.2f} د.أ" for i in matched_items]
                     parts.extend(
-                        [f"• التوصيل إلى {z.name_ar}: {z.fee_jod:.2f} د.أ" for z in matched_zones]
+                        [f"التوصيل إلى {z.name_ar} — {z.fee_jod:.2f} د.أ" for z in matched_zones]
                     )
                     reply = (
-                        "\n".join(parts)
+                        "\n\n".join(parts)
                         if parts
-                        else "أهلاً بك! كيف بقدر أساعدك بأسعار المنيو أو التوصيل؟"
+                        else "احكيلي أي صنف أو منطقة توصيل بتحب أتحقق منها."
                     )
 
         facts = self.ledger.get_facts_for_plan(plan_id)
@@ -938,14 +952,14 @@ class MicroCraftNodes:
 
         # Build an independent deterministic reply from this request's structured source rows.
         fallback_parts = (
-            [f"• {item.name_en}: {item.price_jod:.2f} JOD" for item in matched_items]
+            [f"{item.name_en} — {item.price_jod:.2f} JOD" for item in matched_items]
             if lang == "en"
-            else [f"• {item.name_ar}: {item.price_jod:.2f} د.أ" for item in matched_items]
+            else [f"{item.name_ar} — {item.price_jod:.2f} د.أ" for item in matched_items]
         )
         fallback_parts.extend(
-            [f"• Delivery to {zone.name_en}: {zone.fee_jod:.2f} JOD" for zone in matched_zones]
+            [f"Delivery to {zone.name_en} — {zone.fee_jod:.2f} JOD" for zone in matched_zones]
             if lang == "en"
-            else [f"• التوصيل إلى {zone.name_ar}: {zone.fee_jod:.2f} د.أ" for zone in matched_zones]
+            else [f"التوصيل إلى {zone.name_ar} — {zone.fee_jod:.2f} د.أ" for zone in matched_zones]
         )
         if not fallback_parts:
             fallback_parts.append(
@@ -953,7 +967,7 @@ class MicroCraftNodes:
                 if lang == "en"
                 else "أي صنف أو منطقة توصيل بتحب أتحقق منها؟"
             )
-        deterministic_fallback = "\n".join(fallback_parts)
+        deterministic_fallback = "\n\n".join(fallback_parts)
         if is_menu_browse and matched_items:
             # This path is already deterministic and catalog-backed; still run the common gate.
             deterministic_fallback = reply
@@ -1415,29 +1429,29 @@ class MicroCraftNodes:
                     self.ledger.record_facts_batch(inquiry_facts)
                     if lang == "en":
                         item_lines = [
-                            f"• {line.name_en}: {line.unit_price_jod:.2f} JOD"
+                            f"{line.name_en} — {line.unit_price_jod:.2f} JOD"
                             for line in matched_lines
                         ]
                         delivery_line = (
-                            f"• Delivery to {zone.name_en}: {zone.fee_jod:.2f} JOD."
+                            f"Delivery to {zone.name_en} — {zone.fee_jod:.2f} JOD"
                             if zone is not None
-                            else "• Delivery varies by zone (2.00–5.00 JOD) or free bakery pickup."
-                        )
-                        ask_line = "Would you like to order? Please share the quantity and delivery or pickup."
-                    else:
-                        item_lines = [
-                            f"• {line.name_ar}: {line.unit_price_jod:.2f} د.أ"
-                            for line in matched_lines
-                        ]
-                        delivery_line = (
-                            f"• التوصيل إلى {zone.name_ar}: {zone.fee_jod:.2f} د.أ."
-                            if zone is not None
-                            else "• التوصيل حسب المنطقة (2–5 د.أ) أو استلام مجاني من المطبخ."
+                            else "Delivery fee depends on your area, or you can pick up free from the kitchen."
                         )
                         ask_line = (
-                            "بتحب تطلبها؟ اكتب الكمية وطريقة التسليم (توصيل لأي منطقة أو استلام)."
+                            "Would you like to order? Send the quantity and whether you want delivery or pickup."
                         )
-                    reply = "\n".join([*item_lines, delivery_line, ask_line])
+                    else:
+                        item_lines = [
+                            f"{line.name_ar} — {line.unit_price_jod:.2f} د.أ"
+                            for line in matched_lines
+                        ]
+                        delivery_line = (
+                            f"التوصيل إلى {zone.name_ar} — {zone.fee_jod:.2f} د.أ"
+                            if zone is not None
+                            else "رسوم التوصيل بتختلف حسب المنطقة، وفي استلام مجاني من المطبخ."
+                        )
+                        ask_line = "بتحب تطلبها؟ ابعت الكمية وطريقة التسليم: توصيل أو استلام."
+                    reply = "\n\n".join([*item_lines, delivery_line, ask_line])
                     dispatches = await self._maybe_send_whatsapp_reply(state, reply)
                     bare_draft_update: dict[str, Any] = {
                         "items": [
@@ -1661,25 +1675,26 @@ class MicroCraftNodes:
                     and out.get("zone")
                 ):
                     z_info = out["zone"]
-                    if lang == "en":
-                        inquiry_lines.append(
-                            f"• Delivery to {z_info['name_en']}: {float(z_info['fee_jod']):.2f} JOD (~{z_info.get('estimated_minutes', 45)} min)."
-                        )
-                    else:
-                        inquiry_lines.append(
-                            f"• التوصيل إلى {z_info['name_ar']}: {float(z_info['fee_jod']):.2f} د.أ (تقريباً {z_info.get('estimated_minutes', 45)} دقيقة)."
-                        )
+                    if z_info.get("available", True):
+                        if lang == "en":
+                            inquiry_lines.append(
+                                f"Delivery to {z_info['name_en']} — {float(z_info['fee_jod']):.2f} JOD"
+                            )
+                        else:
+                            inquiry_lines.append(
+                                f"التوصيل إلى {z_info['name_ar']} — {float(z_info['fee_jod']):.2f} د.أ"
+                            )
                 elif (
                     s.tool == "match_menu" and isinstance(out, dict) and out.get("inquiry_matches")
                 ):
                     for m_it in out["inquiry_matches"][:2]:
                         if lang == "en":
                             inquiry_lines.append(
-                                f"• {m_it['name_en']}: {float(m_it['price_jod']):.2f} JOD ({m_it['unit']})."
+                                f"{m_it['name_en']} — {float(m_it['price_jod']):.2f} JOD"
                             )
                         else:
                             inquiry_lines.append(
-                                f"• {m_it['name_ar']}: {float(m_it['price_jod']):.2f} د.أ ({m_it['unit']})."
+                                f"{m_it['name_ar']} — {float(m_it['price_jod']):.2f} د.أ"
                             )
 
             if has_inquiry_goal and not has_order_goal and not has_cancel_goal:
@@ -2222,7 +2237,7 @@ class MicroCraftNodes:
             if slot_fact_rows:
                 self.ledger.record_facts_batch(slot_fact_rows)
 
-            extra_notes: list[str] = list(inquiry_lines)
+            extra_notes: list[str] = []
             if merged_draft.injection_detected or merged_draft.discount_request_ignored:
                 extra_notes.append(
                     "Catalog prices are fixed — manual discounts cannot be applied."
@@ -3067,19 +3082,24 @@ class MicroCraftNodes:
             draft_items = list(getattr(extraction, "items", None) or [])
             if lang == "en":
                 customer_notice = (
-                    "We experienced heavy system load and escalated your request to the bakery owner for review. "
-                    "Please try again in a moment."
+                    "We're a little busy right now and couldn't complete your request. "
+                    "We've forwarded it to the bakery owner and you can try again in a moment."
                 )
             else:
                 customer_notice = (
-                    "صار في ضغط بسيط على النظام وما قدرنا نكمل طلبك هلق. "
-                    "تم تحويل الطلب إلى المالك للمراجعة، وجرب تبعت الرسالة مرة تانية بعد لحظات 🙏"
+                    "صار في ضغط بسيط على النظام وما قدرنا نكمل طلبك هلأ. "
+                    "حوّلنا طلبك إلى المالك للمراجعة، وجرّب تبعت الرسالة مرة تانية بعد لحظات."
                 )
             if draft_items:
                 customer_notice += (
-                    (" Saved draft: " if lang == "en" else " حفظنا طلبك المؤقت: ")
-                    + "، ".join(f"{item.quantity:g}x {item.raw_name}" for item in draft_items)
-                    + "."
+                    (
+                        "\n\nSaved draft: "
+                        if lang == "en"
+                        else "\n\nسجّلنا من طلبك:\n"
+                    )
+                    + "\n".join(
+                        f"{item.quantity:g} × {item.raw_name}" for item in draft_items
+                    )
                 )
             return {
                 "active_plan_id": plan_id,
@@ -3215,10 +3235,11 @@ class MicroCraftNodes:
                             state.get("raw_input_text", ""), state.get("chat_history")
                         )
                         total = card.pricing.total_jod if card.pricing else 0.0
+                        order_ref = display_order_ref(card.approval_id)
                         pending_reply = (
-                            f"Your order summary ({card.approval_id}, Total: {total:.2f} JOD) has been sent to the bakery owner for confirmation."
+                            f"Your order {order_ref} is ready and sent to the bakery owner for approval.\n\nTotal: {total:.2f} JOD"
                             if lang == "en"
-                            else f"تم تجهيز ملخص طلبك ({card.approval_id}، الإجمالي {total:.2f} د.أ) وإرساله لصاحب المخبز للتأكيد."
+                            else f"تم تجهيز طلبك ورفعته للمالك للموافقة.\n\nرقم الطلب: {order_ref}\nالمجموع: {total:.2f} د.أ"
                         )
                 if state.get("channel") == "whatsapp" and pending_reply:
                     cust_resp = await self.gateway.send_text_message(
@@ -3585,7 +3606,7 @@ class MicroCraftNodes:
 
         # Kill switch /pause guard (B18) — halts writes safely without dropping pending cards
         if self.ledger.get_runtime_kv("system_paused") == "true":
-            paused_msg = "⏸️ النظام متوقف مؤقتاً بأمر المالك (/pause) — تم حفظ الطلب دون تنفيذ كتابات خارجية وسيتابع الفريق معك قريباً."
+            paused_msg = "الاستقبال متوقف مؤقتاً، بس طلبك محفوظ ورح يتابع معك فريق المخبز قريباً."
             self.ledger.append(
                 thread_id=card.thread_id,
                 run_id=card.run_id,
@@ -3744,7 +3765,7 @@ class MicroCraftNodes:
                     raw_customer_text=state.get("raw_input_text", ""),
                 )
             except Exception:
-                reply = f"تم اعتماد قرار المالك بخصوص طلبك ({card.approval_id}). سيتابع فريقنا معك."
+                reply = f"تم اعتماد قرار المالك بخصوص طلبك {display_order_ref(card.existing_order_id or card.approval_id)}. سيتابع فريقنا معك."
             if card.channel == "telegram":
                 cust_chat = self._resolve_telegram_customer_chat_id(state, card)
                 if cust_chat:
@@ -3850,10 +3871,7 @@ class MicroCraftNodes:
             payload=dry_run.model_dump(),
         )
         if not dry_run.passed:
-            alert_msg = (
-                f"⚠️ تعذر تنفيذ الطلبية ({card.approval_id}) بعد الفحص المسبق (Dry-Run): "
-                + "; ".join(dry_run.errors)
-            )
+            alert_msg = "صار في مشكلة بسيطة وما قدرنا نكمل الطلب هلأ. فريق المخبز رح يتواصل معك قريباً."
             self.ledger.append(
                 thread_id=card.thread_id,
                 run_id=card.run_id,
@@ -3871,7 +3889,7 @@ class MicroCraftNodes:
         # Re-check the /pause kill switch AFTER dry-run: an owner may pause while the
         # dry-run is in flight, and no external/mirror write may commit while paused.
         if self.ledger.get_runtime_kv("system_paused") == "true":
-            paused_msg = "⏸️ النظام متوقف مؤقتاً بأمر المالك (/pause) — تم حفظ الطلب دون تنفيذ كتابات خارجية وسيتابع الفريق معك قريباً."
+            paused_msg = "الاستقبال متوقف مؤقتاً، بس طلبك محفوظ ورح يتابع معك فريق المخبز قريباً."
             self.ledger.append(
                 thread_id=card.thread_id,
                 run_id=card.run_id,
@@ -3904,13 +3922,14 @@ class MicroCraftNodes:
                 )
             except Exception:
                 total = final_pricing.total_jod if final_pricing else 0.0
+                order_ref = display_order_ref(card.existing_order_id or card.approval_id)
                 lang = detect_reply_language(
                     state.get("raw_input_text", ""), state.get("chat_history")
                 )
                 return (
-                    f"Order {card.approval_id} confirmed (Total: {total:.2f} JOD)."
+                    f"Order {order_ref} is confirmed.\n\nTotal: {total:.2f} JOD"
                     if lang == "en"
-                    else f"تم تأكيد طلبك ({card.approval_id}) بقيمة {total:.2f} د.أ."
+                    else f"تم تأكيد طلبك.\n\nرقم الطلب: {order_ref}\nالمجموع: {total:.2f} د.أ"
                 )
 
         # Idempotent Effects Commit (D3, D7)
@@ -4071,8 +4090,9 @@ class MicroCraftNodes:
                     raw_customer_text=state.get("raw_input_text", ""),
                 )
             except Exception:
-                reply = f"نعتذر، لم يتم اعتماد الطلب ({card.approval_id}) من قبل المالك." + (
-                    f" السبب: {decision.owner_reason}" if decision.owner_reason else ""
+                order_ref = display_order_ref(card.existing_order_id or card.approval_id)
+                reply = f"نعتذر، ما تم اعتماد طلبك {order_ref} من قبل المالك." + (
+                    f"\n\nالسبب: {decision.owner_reason}" if decision.owner_reason else ""
                 )
             if card.channel == "telegram":
                 cust_chat = self._resolve_telegram_customer_chat_id(state, card)

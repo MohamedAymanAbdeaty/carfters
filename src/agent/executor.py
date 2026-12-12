@@ -100,6 +100,9 @@ _NUM_GROUP_RE = re.compile(r"\b(\d+(?:\.\d+)?)\b")
 _CLOCK_RE = re.compile(r"(?<!\d)\d{2}:\d{2}(?!\d)")
 _CLOCK_LOOSE_RE = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?!\d)")
 _ISO_DATE_RE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_ISO_DATETIME_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:[+-]\d{2}:?\d{2}|Z)?"
+)
 _APPROVAL_ID_RE = re.compile(r"\b(?:ORD|APR|ESC|OPS|CAL)-[A-Za-z0-9\-]+\b")
 _INVOICE_URL_RE = re.compile(r"/api/invoices/[^\s]+")
 _AR_NUMBER_WORD_PATTERNS: list[tuple[str, float, re.Pattern[str]]] = [
@@ -117,6 +120,14 @@ def _normalize_numeric_str(val: float) -> set[str]:
     if float(val).is_integer():
         out.add(str(int(val)))
     return out
+
+
+def _collect_iso_datetime_tokens(text: str, sink: set[str]) -> None:
+    """Ground day/hour numbers inside ISO timestamps (e.g. ``2026-12-13T16:00``)."""
+    for iso in _ISO_DATETIME_RE.findall(text):
+        for digits in re.findall(r"\d+", iso):
+            sink.add(digits)
+            sink |= _normalize_numeric_str(float(digits))
 
 
 def verify_numeric_grounding(
@@ -147,6 +158,7 @@ def verify_numeric_grounding(
                 grounded_tokens.add(t)
             for d in _ISO_DATE_RE.findall(norm_v):
                 grounded_tokens.add(d)
+            _collect_iso_datetime_tokens(norm_v, grounded_tokens)
         elif isinstance(val, (list, dict)):
             dumped = str(val).translate(ARABIC_DIGITS)
             for m in _NUM_TOKEN_RE.findall(dumped):
@@ -156,6 +168,7 @@ def verify_numeric_grounding(
                 grounded_tokens.add(t)
             for d in _ISO_DATE_RE.findall(dumped):
                 grounded_tokens.add(d)
+            _collect_iso_datetime_tokens(dumped, grounded_tokens)
 
     reply_clean = reply.translate(ARABIC_DIGITS)
     # Remove order/approval IDs and invoice URLs so hexadecimal/numeric IDs don't trigger false alerts

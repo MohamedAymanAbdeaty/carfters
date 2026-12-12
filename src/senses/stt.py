@@ -111,6 +111,18 @@ class DialectSTTService:
 
         res = self._transcribe_faster_whisper(audio_bytes, validation.duration_sec)
         if res is not None:
+            if (
+                res.low_confidence_gate_triggered
+                and transcript_hint
+                and transcript_hint.strip()
+                and self.settings.local_fallback
+                and not self.settings.strict_live_ai
+            ):
+                return self._local_fallback_transcribe(
+                    filename=filename,
+                    duration_sec=validation.duration_sec,
+                    transcript_hint=transcript_hint,
+                )
             return res
 
         # Local fallback mode for offline/demo audio clips or sample sidecars

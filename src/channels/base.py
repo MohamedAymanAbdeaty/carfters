@@ -16,6 +16,7 @@ from contracts.mcp_contracts import (
 from contracts.schemas import InboundMessage, OwnerApprovalCard, OwnerDecision
 from src.channels.cards import render_finalized_card_html
 from src.channels.privacy import PseudonymService
+from src.engine.display import display_order_ref, format_slot_display
 from src.observability.tracing import redact_secrets, trace_inbound, traced_span
 
 if TYPE_CHECKING:
@@ -297,13 +298,24 @@ async def _execute_deposit_followup_decision(
 def _status_summary_ar(engine: MicroCraftWorkflowEngine, user_ref: str) -> str:
     last = engine.nodes.gateway._sheets_backend.read_customer_last_order(user_ref)
     if not last:
-        return "لا توجد طلبيات مسجلة لك حالياً. يمكنك إرسال طلب جديد نصاً أو برسالة صوتية."
+        return "ما عندك طلبيات مسجلة حالياً. ابعت طلبك كتابة أو بصوت وأنا بجهزه لك."
     pricing = last.get("pricing") or {}
+    status_map = {
+        "confirmed": "مؤكد",
+        "pending_owner": "بانتظار موافقة المالك",
+        "rejected": "مرفوض",
+        "cancelled": "ملغي",
+        "completed": "منفذ",
+    }
+    order_ref = display_order_ref(str(last.get("order_id") or ""))
+    slot_raw = last.get("scheduled_slot_start")
+    slot = format_slot_display(slot_raw, lang="ar") if slot_raw else "غير محدد"
+    status_val = str(last.get("status") or "")
     return (
-        f"📦 آخر طلب لك: {last.get('order_id')}\n"
-        f"• الحالة: {last.get('status')}\n"
-        f"• الإجمالي: {float(pricing.get('total_jod', 0.0)):.2f} د.أ\n"
-        f"• الموعد: {last.get('scheduled_slot_start') or 'غير محدد'}"
+        f"آخر طلب لك: {order_ref}\n\n"
+        f"الحالة: {status_map.get(status_val, status_val)}\n"
+        f"المجموع: {float(pricing.get('total_jod', 0.0)):.2f} د.أ\n"
+        f"الموعد: {slot}"
     )
 
 
@@ -346,10 +358,10 @@ async def _handle_inbound(
 
         if cmd == "/start":
             reply = (
-                f"أهلاً بك في {settings.bakery_name_ar}! 🧁\n"
-                "يمكنك إرسال طلبك أو استفسارك برسالة نصية أو صوتية باللهجة الأردنية.\n"
+                f"أهلاً وسهلاً في {settings.bakery_name_ar}.\n\n"
+                "ابعتلي طلبك أو استفسارك كتابة أو بصوت، وأنا بجهزه لك.\n"
                 "مثال: «بدي صينية كنافة لبكرا العصر توصيل عبدون» أو «قديش كيلو المعمول؟».\n\n"
-                "⚠️ تنبيه خصوصية: هذه النسخة مخصصة للتجربة ببيانات اصطناعية فقط — يُرجى عدم إرسال معلومات شخصية حقيقية."
+                "ملاحظة: هاي نسخة تجريبية ببيانات صناعية، فما تبعت معلومات شخصية حقيقية."
             )
             return {
                 "thread_id": thread_id,
@@ -362,13 +374,13 @@ async def _handle_inbound(
 
         if cmd == "/help":
             reply = (
-                "الأوامر المتاحة:\n"
-                "• /start — الترحيب ونبذة البوت\n"
-                "• /status — متابعة حالة آخر طلب\n"
-                "• /reset — مسح المسودة الحالية\n"
-                "• /forget — حذف هويتك وبياناتك المخزنة\n"
-                "• /cancel — طلب إلغاء (يُحوّل لموافقة المالك)\n"
-                "أو أرسل طلبك مباشرة نصاً أو بصوت."
+                "الأوامر المتاحة:\n\n"
+                "/start للترحيب\n"
+                "/status لمتابعة آخر طلب\n"
+                "/reset لمسح المسودة الحالية\n"
+                "/forget لحذف هويتك وبياناتك\n"
+                "/cancel لطلب إلغاء يُحوّل للمالك\n\n"
+                "أو ابعت طلبك مباشرة كتابة أو بصوت."
             )
             return {
                 "thread_id": thread_id,
@@ -398,7 +410,7 @@ async def _handle_inbound(
                 "status": "completed",
                 "interrupted": False,
                 "execution_path": "COMMAND_RESET",
-                "customer_reply": "تم مسح المسودة الحالية بنجاح. يمكنك بدء طلب جديد الآن.",
+                "customer_reply": "مسحت المسودة الحالية. ابدأ طلب جديد وقت ما تحب.",
             }
 
         if cmd == "/forget":
@@ -412,7 +424,7 @@ async def _handle_inbound(
                 "status": "completed",
                 "interrupted": False,
                 "execution_path": "COMMAND_FORGET",
-                "customer_reply": "تم حذف هويتك ومسوداتك وذاكرتك المخزنة بنجاح مع إبقاء سجل التدقيق مجهول الهوية.",
+                "customer_reply": "حذفت هويتك ومسوداتك وذاكرتك، وبقي سجل التدقيق مجهول الهوية.",
             }
 
         if cmd == "/become_owner":
@@ -423,7 +435,7 @@ async def _handle_inbound(
                     "status": "completed",
                     "interrupted": False,
                     "execution_path": "COMMAND_DENIED",
-                    "customer_reply": "هذا الأمر غير متاح حالياً (DEMO_MODE غير مفعل).",
+                    "customer_reply": "هذا الأمر غير متاح حالياً في هذه النسخة.",
                 }
             if privacy.elevate_demo_owner(message.channel, message.chat_id, arg):
                 return {
@@ -432,7 +444,7 @@ async def _handle_inbound(
                     "status": "completed",
                     "interrupted": False,
                     "execution_path": "COMMAND_DEMO_OWNER",
-                    "customer_reply": "تم تفعيل صلاحية المالك التجريبية لهذا الحساب بنجاح. ستصلك بطاقات الاعتماد هنا.",
+                    "customer_reply": "فعّلت صلاحية المالك التجريبية لهذا الحساب. بطاقات الاعتماد رح توصلك هنا.",
                 }
             return {
                 "thread_id": thread_id,
@@ -440,7 +452,7 @@ async def _handle_inbound(
                 "status": "completed",
                 "interrupted": False,
                 "execution_path": "COMMAND_DENIED",
-                "customer_reply": "رمز المالك التجريبي غير صحيح.",
+                "customer_reply": "رمز المالك التجريبي غلط.",
             }
 
         if cmd == "/cancel":
@@ -484,7 +496,7 @@ async def _handle_inbound(
                     "status": "completed",
                     "interrupted": False,
                     "execution_path": "COMMAND_UNAUTHORIZED",
-                    "customer_reply": "عذراً، هذا الأمر مخصص لحساب المالك المعتمد فقط.",
+                    "customer_reply": "هذا الأمر خاص بحساب المالك المعتمد.",
                 }
 
             if cmd == "/pending":

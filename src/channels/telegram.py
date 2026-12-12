@@ -128,7 +128,7 @@ class TelegramAdapter:
                 with contextlib.suppress(Exception):
                     await self.send_text(
                         chat_id,
-                        f"عذراً، حدث خطأ غير متوقع أثناء معالجة رسالتك. رمز المتابعة: {trace_id}",
+                        "صار في مشكلة مؤقتة، جرّب تبعت رسالتك كمان مرة بعد لحظات.",
                         thread_id=thread_id,
                     )
                 return {"status": "error", "trace_id": trace_id}
@@ -157,7 +157,7 @@ class TelegramAdapter:
             if chat_type == "private":
                 await self.send_text(
                     chat_id,
-                    "تم استلام تعديل الرسالة وتجاهله حفاظاً على دقة الحسابات. إذا رغبت بتعديل الطلب، أرسل رسالة جديدة أو /reset.",
+                    "وصلني تعديلك، بس لحفظ دقة الطلب منحتسب آخر رسالة كاملة بتبعتلي إياها. ابعتلي الطلب من جديد لو سمحت.",
                     thread_id=thread_id,
                 )
             return {"status": "edited_ignored", "thread_id": thread_id}
@@ -179,7 +179,7 @@ class TelegramAdapter:
             if self.privacy.mark_group_notified_if_needed("telegram", chat_id):
                 await self.send_text(
                     chat_id,
-                    "عذراً، يعمل البوت في المحادثة الخاصة فقط لحماية خصوصية الطلبات.",
+                    "هذا البوت بيشتغل بالمحادثة الخاصة فقط حفاظاً على خصوصية طلبك.",
                     thread_id=thread_id,
                 )
             return {"status": "group_rejected", "thread_id": thread_id}
@@ -188,7 +188,7 @@ class TelegramAdapter:
         if not self.privacy.check_rate_limit("telegram", chat_id):
             await self.send_text(
                 chat_id,
-                "تم تجاوز الحد المسموح للرسائل خلال الدقيقة. يُرجى الانتظار لحظات ثم المحاولة.",
+                "بعتت رسائل كتير بوقت قصير. جرّب بعد دقيقة.",
                 thread_id=thread_id,
             )
             return {"status": "rate_limited", "thread_id": thread_id}
@@ -244,7 +244,7 @@ class TelegramAdapter:
         if any(k in msg for k in unsupported_keys):
             await self.send_text(
                 chat_id,
-                "أهلاً بك! أدعم حالياً الرسائل النصية والرسائل الصوتية فقط لإتمام طلبك أو الإجابة على استفساراتك.",
+                "أقدر أساعدك بالرسائل النصية أو الصوتية. ابعتلي طلبك كتابة أو بصوت وأنا بجهزه لك.",
                 thread_id=thread_id,
             )
             return {"status": "unsupported_media", "thread_id": thread_id}
@@ -288,14 +288,14 @@ class TelegramAdapter:
         if duration > self.settings.telegram_max_audio_duration_sec:
             await self.send_text(
                 chat_id,
-                f"مدة التسجيل الصوتي ({duration} ثانية) تتجاوز الحد المسموح ({self.settings.telegram_max_audio_duration_sec} ثانية). يُرجى إرسال رسالة أقصر أو كتابتها نصاً.",
+                "التسجيل طويل شوي. ابعتلي تسجيل أقصر أو اكتب طلبك، وأنا بجهزه لك.",
                 thread_id=thread_id,
             )
             return {"status": "audio_too_long", "thread_id": thread_id}
         if file_size > self.settings.telegram_max_audio_bytes:
             await self.send_text(
                 chat_id,
-                "حجم الملف الصوتي يتجاوز الحد المسموح. يُرجى إرسال تسجيل أقصر.",
+                "حجم التسجيل كبير شوي. جرّب تسجيل أقصر أو اكتب طلبك.",
                 thread_id=thread_id,
             )
             return {"status": "audio_too_large", "thread_id": thread_id}

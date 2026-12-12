@@ -29,6 +29,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from src.agent.executor import verify_numeric_grounding
+from src.engine.display import display_order_ref
 from src.engine.menu_matcher import normalize_arabic
 
 logger = logging.getLogger(__name__)
@@ -426,8 +427,9 @@ def verify_reply(
             ClaimViolation(kind="numeric", detail=f"ungrounded number: {u}") for u in ungrounded
         )
 
+    known_display_refs = {display_order_ref(known) for known in _ID_RE.findall(blob)}
     for ref in _ID_RE.findall(text):
-        if ref not in blob:
+        if ref not in blob and ref not in known_display_refs:
             violations.append(ClaimViolation(kind="reference", detail=f"unknown id: {ref}"))
     for url in _URL_RE.findall(text):
         if url.rstrip(".,،") not in blob:

@@ -225,8 +225,8 @@ class MicroCraftWorkflowEngine:
                 out = self._format_response(thread_id, values, interrupted=True)
                 out["blocked_pending_hitl"] = True
                 out["customer_reply"] = (
-                    "عندك طلب سابق بانتظار موافقة المالك. "
-                    "بتحب تعدله أو تلغيه؟ استخدم لوحة الموافقة أو أرسل /reset لبدء محادثة جديدة."
+                    "عندك طلب لسا بانتظار موافقة المالك. "
+                    "إذا بدك تعدله أو تلغيه، استخدم أزرار بطاقة الطلب أو اكتب /reset لتبدأ من جديد."
                 )
                 return out
             # Auto-heal orphaned non-HITL checkpoints (e.g. from a crashed mid-turn node)
