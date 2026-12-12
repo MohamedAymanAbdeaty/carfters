@@ -90,6 +90,16 @@ The default settings enable local fallback behavior. To use live integrations, c
 
 Use [`.env.example`](.env.example) as a settings reference, and keep actual credentials in an untracked local `.env`. The application reports active backends and missing configuration through `python scripts/preflight.py` and `/health`. A successful offline preflight is not proof that live provider credentials, webhooks, or production services are configured.
 
+## PDF-grounded menu RAG status
+
+The repository is being migrated in stages. The current `data/menu_catalog.json` is synthetic test/domain data, not a verified copy of the attached restaurant menu. The first safe implementation stage provides bounded PDF inspection and page rendering only; it does **not** yet perform Arabic OCR, activate menu facts, or answer from Qdrant. Until reviewed PDF records and the later retrieval/verification stages are complete, do not claim that production menu answers are PDF-only. See [`docs/rag/IMPLEMENTATION_STATUS.md`](docs/rag/IMPLEMENTATION_STATUS.md), [`docs/rag/CURRENT_STATE_AUDIT.md`](docs/rag/CURRENT_STATE_AUDIT.md), [`docs/rag/DOCUMENT_INGESTION.md`](docs/rag/DOCUMENT_INGESTION.md), and [`docs/rag/MASTER_PROMPT.md`](docs/rag/MASTER_PROMPT.md).
+
+Inspect a local PDF without copying it or printing its page text:
+
+```bash
+python scripts/inspect_menu_pdf.py /path/to/menu.pdf
+```
+
 ## Developer checks
 
 ```bash

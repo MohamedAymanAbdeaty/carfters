@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     recipes_bom_path: str = Field(default="data/recipes_bom.json")
     delivery_zones_path: str = Field(default="data/delivery_zones.json")
 
+    # Source-document inspection limits. OCR/provider selection is intentionally separate.
+    pdf_max_upload_bytes: int = Field(default=32 * 1024 * 1024, ge=1024)
+    pdf_max_pages: int = Field(default=50, ge=1, le=500)
+    pdf_max_render_pixels: int = Field(default=20_000_000, ge=1_000_000)
+    pdf_max_render_dpi: int = Field(default=300, ge=72, le=600)
+
     # Tier 1: System 1
     system1_backend: str = Field(default="auto")
     laya_model_id: str = Field(default="convaiinnovations/laya")
