@@ -147,6 +147,42 @@ async def test_explicit_order_verb_is_not_treated_as_bare_mention(tmp_path: Path
         await engine.shutdown()
 
 
+@pytest.mark.asyncio
+async def test_off_catalog_order_is_refused_and_never_enters_the_draft(tmp_path: Path) -> None:
+    """A dish that is not on the menu can never become a draft line, price, or approval card."""
+    engine = await _engine(tmp_path)
+    try:
+        refused = await engine.process_message(
+            thread_id="flow-offcatalog",
+            customer_phone="0790000012",
+            customer_name="سالم",
+            text="بدي صحن سوشي",
+        )
+        assert refused["matched_lines"] == []
+        assert refused["approval_card"] is None
+        assert not refused.get("pricing")
+        snap = await engine._graph.aget_state(
+            {"configurable": {"thread_id": "flow-offcatalog"}}
+        )
+        assert not (dict(snap.values).get("order_draft") or {}).get("items")
+
+        mixed = await engine.process_message(
+            thread_id="flow-offcatalog",
+            customer_phone="0790000012",
+            customer_name="سالم",
+            text="بدي سوشي وكنافة خشنة صينية",
+        )
+        assert [line["item_id"] for line in mixed["matched_lines"]] == ["KUNAFA-KHISHNA-TRAY"]
+        assert mixed["approval_card"] is None
+        snap2 = await engine._graph.aget_state(
+            {"configurable": {"thread_id": "flow-offcatalog"}}
+        )
+        draft = dict(snap2.values).get("order_draft") or {}
+        assert [item["sku"] for item in draft.get("items") or []] == ["KUNAFA-KHISHNA-TRAY"]
+    finally:
+        await engine.shutdown()
+
+
 def test_followup_quantity_updates_the_remembered_item(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     from src.engine.menu_matcher import MenuMatcher

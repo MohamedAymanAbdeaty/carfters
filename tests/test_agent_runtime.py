@@ -12,7 +12,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from contracts.schemas import ExtractedItem, OwnerDecision, System1TriageResult
+from contracts.schemas import (
+    ExtractedItem,
+    MatchedOrderLine,
+    OwnerDecision,
+    System1TriageResult,
+)
 from src.agent.artifacts import get_artifact_manifest
 from src.agent.executor import verify_numeric_grounding
 from src.agent.memory import CustomerMemoryStore
@@ -83,6 +88,44 @@ def _make_registry(settings: Settings) -> tuple[ToolRegistry, MCPToolGateway]:
         gateway=gateway,
     )
     return reg, gateway
+
+
+def _line(item_id: str, name_ar: str = "صنف", price: float = 1.0) -> MatchedOrderLine:
+    return MatchedOrderLine(
+        item_id=item_id,
+        name_ar=name_ar,
+        name_en="Item",
+        raw_query=name_ar,
+        match_score=100.0,
+        quantity=1.0,
+        unit="tray",
+        unit_price_jod=price,
+        line_total_jod=price,
+    )
+
+
+@pytest.mark.asyncio
+async def test_price_order_rejects_any_line_outside_the_catalog(tmp_path: Path) -> None:
+    reg, _ = _make_registry(_isolated_settings(tmp_path))
+    with pytest.raises(ValueError, match="outside the menu catalog"):
+        await reg.invoke(
+            "price_order",
+            {
+                "lines": [_line("SUSHI-PLATTER", "صحن سوشي", 99.0).model_dump()],
+                "delivery_mode": "pickup",
+            },
+        )
+
+
+@pytest.mark.asyncio
+async def test_price_order_reprices_from_the_catalog_not_the_caller(tmp_path: Path) -> None:
+    reg, _ = _make_registry(_isolated_settings(tmp_path))
+    tampered = _line("CAKE-CHOC-20", "كيكة شوكو", 1.0).model_copy(update={"quantity": 2.0})
+    pricing = await reg.invoke(
+        "price_order",
+        {"lines": [tampered.model_dump()], "delivery_mode": "pickup"},
+    )
+    assert pricing["subtotal_jod"] == 64.0
 
 
 def test_phase_tool_map_and_plan_validator_containment(tmp_path: Path) -> None:

@@ -16,6 +16,7 @@ from contracts.schemas import (
 )
 from src.engine.inventory import InventoryEngine
 from src.engine.menu_matcher import MenuMatcher
+from src.engine.money import quantize_jod, to_decimal
 from src.engine.pricing import PricingEngine
 from src.engine.scheduler import OvenScheduler
 
@@ -391,10 +392,41 @@ class ToolRegistry:
 
     async def _exec_price_order(self, args: dict[str, Any]) -> dict[str, Any]:
         lines = [MatchedOrderLine.model_validate(item) for item in args["lines"]]
+        # Catalog anchor: a price may only ever describe an active catalog SKU. Unknown item ids
+        # are rejected (fail closed) and known SKUs are repriced from the catalog, so neither a
+        # planner nor an extractor can quote or confirm something outside the menu.
+        anchored: list[MatchedOrderLine] = []
+        off_catalog: list[str] = []
+        for line in lines:
+            cat = self.menu_matcher.get_item(line.item_id)
+            if cat is None:
+                off_catalog.append(line.item_id or line.raw_query or "<unknown>")
+                continue
+            qty = float(line.quantity)
+            anchored.append(
+                line.model_copy(
+                    update={
+                        "name_ar": cat.name_ar,
+                        "name_en": cat.name_en,
+                        "unit": cat.unit,
+                        "unit_price_jod": float(cat.price_jod),
+                        "line_total_jod": max(
+                            0.001,
+                            float(quantize_jod(to_decimal(cat.price_jod) * to_decimal(qty))),
+                        ),
+                        "is_custom_cake": cat.is_custom_cake,
+                        "contains_allergens": list(cat.contains_allergens),
+                    }
+                )
+            )
+        if off_catalog:
+            raise ValueError(
+                "price_order rejected item(s) outside the menu catalog: " + ", ".join(off_catalog)
+            )
         zone_id = args.get("zone_id")
         zone = self.menu_matcher.get_zone(zone_id) if zone_id else None
         pricing = PricingEngine.calculate(
-            lines=lines,
+            lines=anchored,
             delivery_mode=args["delivery_mode"],
             zone=zone,
         )

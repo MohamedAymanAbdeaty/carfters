@@ -110,6 +110,130 @@ AMBIGUOUS_FOOD_QUERIES: frozenset[str] = frozenset(
     }
 )
 
+# Character-level fuzzy scoring between unrelated Arabic words is noisy ("باستا" is a
+# substring of "سيباستيان", "ستيك" resembles "فستق"). A catalog match must therefore clear
+# a strict floor, and read-only inquiries additionally need a shared content token.
+MATCH_ACCEPT_SCORE = 80.0
+INQUIRY_ACCEPT_SCORE = 80.0
+
+# Units, containers, request words and generic dish words carry no SKU identity on their own.
+_GENERIC_TOKENS: frozenset[str] = frozenset(
+    {
+        "صينيه",
+        "صواني",
+        "بوكس",
+        "كيلو",
+        "قطعه",
+        "قطع",
+        "حبه",
+        "حبات",
+        "شخص",
+        "اشخاص",
+        "نفر",
+        "رول",
+        "رولات",
+        "كوب",
+        "علبه",
+        "طبق",
+        "طنجره",
+        "حجم",
+        "كبير",
+        "كبيره",
+        "صغير",
+        "صغيره",
+        "وسط",
+        "كيك",
+        "كيكه",
+        "كيكات",
+        "حلو",
+        "حلويات",
+        "معجنات",
+        "مخبوزات",
+        "اكل",
+        "طبخ",
+        "كم",
+        "قديش",
+        "بكم",
+        "بكام",
+        "سعر",
+        "سعره",
+        "سعرها",
+        "اسعار",
+        "منيو",
+        "قائمه",
+        "توصيل",
+        "توصيله",
+        "بدي",
+        "بدنا",
+        "بدكم",
+        "اريد",
+        "ابغي",
+        "ابغى",
+        "ممكن",
+        "هل",
+        "في",
+        "عندكم",
+        "عندكو",
+        "عندك",
+        "شو",
+        "ايش",
+        "من",
+        "على",
+        "عن",
+        "الى",
+        "الي",
+        "مع",
+        "بدون",
+        "لو",
+        "سمحت",
+        "فضلك",
+        "how",
+        "much",
+        "many",
+        "is",
+        "are",
+        "the",
+        "and",
+        "for",
+        "you",
+        "your",
+        "have",
+        "has",
+        "do",
+        "does",
+        "can",
+        "i",
+        "we",
+        "want",
+        "need",
+        "would",
+        "like",
+        "buy",
+        "order",
+        "price",
+        "cost",
+        "of",
+        "to",
+        "a",
+        "an",
+        "me",
+        "get",
+    }
+)
+
+
+def content_tokens(normalized_text: str) -> frozenset[str]:
+    """Distinctive (non-unit, non-request) tokens used to ground a catalog mention."""
+    tokens: set[str] = set()
+    for token in normalized_text.split():
+        if token.isdigit():
+            continue
+        core = token[2:] if token.startswith("ال") and len(token) >= 5 else token
+        if len(core) < 3 or core in _GENERIC_TOKENS:
+            continue
+        tokens.add(core)
+    return frozenset(tokens)
+
 
 class MenuMatcher:
     """Deterministic catalog and delivery-zone matcher backed by authoritative JSON data."""
@@ -293,7 +417,9 @@ class MenuMatcher:
                 best_score = item_best
                 best_item = item
 
-        if best_item is None or best_score < 58.0:
+        if best_item is None or best_score < MATCH_ACCEPT_SCORE:
+            # Below the floor the wording is not evidenced as a catalog SKU. Never guess a SKU:
+            # the caller must ask or refuse instead of pricing something the customer didn't order.
             return None
 
         qty = float(extracted.quantity)
@@ -477,18 +603,37 @@ class MenuMatcher:
             if cakes:
                 return cakes[:top_k]
 
+        query_tokens = content_tokens(norm_q)
         scored: list[tuple[float, MenuCatalogItem]] = []
         for item, candidates in self._catalog_candidates:
             best = 0.0
             for cand_norm in candidates:
-                if cand_norm in norm_q:
-                    best = max(best, 95.0)
-                else:
-                    best = max(best, float(fuzz.partial_ratio(norm_q, cand_norm)))
-            if best >= 62.0:
+                best = max(best, self._inquiry_score(norm_q, query_tokens, cand_norm))
+            if best >= INQUIRY_ACCEPT_SCORE:
                 scored.append((best, item))
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return [item for _, item in scored[:top_k]]
+
+    @staticmethod
+    def _inquiry_score(
+        norm_q: str, query_tokens: frozenset[str], cand_norm: str
+    ) -> float:
+        """Score one catalog name for a read-only inquiry without substring noise.
+
+        Unrelated Arabic words share characters ("باستا" inside "سيباستيان"), so a strong
+        score requires an exact/containment hit or a shared distinctive token. Pure
+        character similarity is only a typo-tolerance fallback and never rewards substrings.
+        """
+        if norm_q == cand_norm:
+            return 100.0
+        if min(len(norm_q), len(cand_norm)) >= 3 and (
+            cand_norm in norm_q or norm_q in cand_norm
+        ):
+            return 95.0
+        shared = query_tokens & content_tokens(cand_norm)
+        if shared and query_tokens:
+            return 85.0 + (15.0 * len(shared) / len(query_tokens))
+        return max(float(fuzz.token_set_ratio(norm_q, cand_norm)), float(fuzz.ratio(norm_q, cand_norm)))
 
     def search_zones_for_inquiry(self, query_text: str) -> list[DeliveryZone]:
         """Return any delivery zones mentioned in an inquiry string."""

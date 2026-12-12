@@ -67,6 +67,57 @@ def test_pricing_and_deposit_tier_math() -> None:
     assert small_pricing.deposit_required_jod == 0.0
 
 
+def _catalog_matcher() -> MenuMatcher:
+    return MenuMatcher.from_files(
+        PROJECT_ROOT / "data" / "menu_catalog.json",
+        PROJECT_ROOT / "data" / "delivery_zones.json",
+    )
+
+
+OFF_CATALOG_DISHES = (
+    "سوشي",
+    "ستيك",
+    "رامن",
+    "باستا",
+    "كريب",
+    "بيتزا",
+    "برجر",
+    "شاورما",
+    "اندومي",
+    "نودلز",
+)
+
+
+def test_off_catalog_dishes_never_resolve_to_a_catalog_sku() -> None:
+    matcher = _catalog_matcher()
+    for raw in OFF_CATALOG_DISHES:
+        assert matcher.match_item(ExtractedItem(raw_name=raw, quantity=1)) is None, raw
+        assert matcher.search_menu_for_inquiry(f"بكم {raw}؟") == [], raw
+
+
+def test_catalog_and_dialect_variants_still_match_after_strict_floor() -> None:
+    matcher = _catalog_matcher()
+    cases = {
+        "كنافه ناعمه": "KUNAFA-NAEMA-TRAY",
+        "صواني كنافة": "KUNAFA-KHISHNA-TRAY",
+        "كيكه شوكو": "CAKE-CHOC-20",
+        "كيك شوكو 20": "CAKE-CHOC-20",
+        "كيكة ريد فيلفت": "CAKE-REDV-20",
+        "معمول بالتمر": "MAMOOL-DATE-KG",
+        "بقلاوة فستق": "BAKLAVA-PIST-KG",
+        "مقلوبة دجاج": "MAQLUBA-CHICK-6",
+        "بسبوسة": "HARISA-TRAY",
+        "مسخن": "MUSAKHAN-ROLLS-24",
+    }
+    for raw, expected_id in cases.items():
+        line = matcher.match_item(ExtractedItem(raw_name=raw, quantity=1))
+        assert line is not None, raw
+        assert line.item_id == expected_id, (raw, line.item_id)
+
+    assert matcher.search_menu_for_inquiry("قديش كيلو المعمول؟")
+    assert matcher.search_menu_for_inquiry("how much is red velvet cake?")
+
+
 def test_bom_inventory_expansion_and_shortage() -> None:
     matcher = MenuMatcher.from_files(
         PROJECT_ROOT / "data" / "menu_catalog.json",

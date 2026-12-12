@@ -140,7 +140,7 @@
     "oven_units": 1,
     "is_custom_cake": false,
     "contains_allergens": ["gluten", "dairy"],
-    "aliases": ["معمول", "معمول بالتمر", "معمول تمر", "كيلو معمول", "كيلو معمول تمر", "maamoul date"]
+    "aliases": ["معمول", "معمول بالتمر", "معمول تمر", "كيلو معمول", "كيلو معمول تمر", "maamoul date", "maamoul biltamer", "maamoul biltamr", "maamoul tamr"]
   },
   {
     "item_id": "MAMOOL-WALNUT-KG",
@@ -192,7 +192,7 @@
     "oven_units": 2,
     "is_custom_cake": false,
     "contains_allergens": ["gluten", "dairy", "tree_nuts", "pistachio"],
-    "aliases": ["كنافة", "صينية كنافة", "صواني كنافة", "كنافة خشنة", "كنافة نابلسية", "kunafa"]
+    "aliases": ["كنافة", "صينية كنافة", "صواني كنافة", "كنافة خشنة", "كنافة نابلسية", "kunafa", "knafeh", "kunafeh"]
   },
   {
     "item_id": "KUNAFA-NAEMA-TRAY",
@@ -205,7 +205,7 @@
     "oven_units": 2,
     "is_custom_cake": false,
     "contains_allergens": ["gluten", "dairy", "tree_nuts", "pistachio"],
-    "aliases": ["كنافة ناعمة", "صينية كنافة ناعمة", "كنافة ناعمه"]
+    "aliases": ["كنافة ناعمة", "صينية كنافة ناعمة", "كنافة ناعمه", "kunafa", "knafeh", "kunafeh"]
   },
   {
     "item_id": "BAKLAVA-PIST-KG",
